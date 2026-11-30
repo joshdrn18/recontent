@@ -58,3 +58,6 @@ for _ in range(650):
     ink=tuple(int(c+(245-c)*opacity) for c in stars.getpixel((x,y)))
     draw.point((x,y),fill=ink)
 stars.save(root/'firstlight_sky.png', optimize=True)
+
+stone('arena_slate',(96,105,107))
+stone('arena_iron',(76,77,70))

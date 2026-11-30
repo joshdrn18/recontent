@@ -150,6 +150,8 @@ public final class MainActivity extends Activity {
     private boolean arenaVisible;
     private JSONObject arenaStatus;
     private int arenaStatusGeneration;
+    private boolean arenaQueueInFlight;
+    private boolean arenaMoveInFlight;
     private final Runnable arenaStatusTick = this::pollArenaStatus;
 
     private final Runnable chatRefreshTick = new Runnable() {
@@ -2301,6 +2303,18 @@ public final class MainActivity extends Activity {
                         round.optString("hp") + " HP"), rowParams());
             }
         }
+        if ("ARENA".equals(mode) && "RANKED".equals(entry.optString("mode"))
+                && entry.optInt(first ? "player_two_is_bot" : "player_one_is_bot") == 1
+                && isBetaAccount(arenaStatus)) {
+            boolean available = betaAiAvailable(arenaStatus);
+            TextView playAgain = button(available ? "Play Again" : "Ranked AI Paused", available);
+            playAgain.setEnabled(available);
+            playAgain.setOnClickListener(v -> {
+                dialog.dismiss();
+                joinArenaQueue("RANKED", true);
+            });
+            shell.addView(playAgain, rowParams());
+        }
         addPhase13Close(shell, dialog);
         phase11ShowSheet(dialog, shell, 660);
     }
@@ -2308,6 +2322,27 @@ public final class MainActivity extends Activity {
     private boolean isBetaAccount(JSONObject state) {
         if (state != null && state.has("betaTesting")) return state.optBoolean("betaTesting");
         return me != null && (me.optBoolean("is_beta_tester") || me.optInt("is_beta_tester") == 1);
+    }
+
+    private static boolean betaAiAvailable(JSONObject data) {
+        JSONObject settings = data == null ? null : data.optJSONObject("betaAi");
+        return settings == null || settings.optBoolean("available");
+    }
+
+    private String betaAiLabel(JSONObject data) {
+        JSONObject settings = data == null ? null : data.optJSONObject("betaAi");
+        if (!betaAiAvailable(data)) return "Ranked AI paused";
+        if (settings == null) return "Ranked against AI";
+        String difficulty = settings.optString("difficulty");
+        return difficulty.isEmpty() ? "Ranked against AI" : "AI · " + betaAiDifficulty(difficulty);
+    }
+
+    private static String betaAiDifficulty(String value) {
+        return switch (value) {
+            case "EASY" -> "Easy";
+            case "HARD" -> "Hard";
+            default -> "Normal";
+        };
     }
 
     private void stopArenaStatusCheck() {
@@ -2320,7 +2355,9 @@ public final class MainActivity extends Activity {
         if (arenaVisible && "arena".equals(activeTab) && me != null && !isAdminAccount() &&
                 arenaStatus != null && !arenaStatus.optBoolean("rankedHidden") &&
                 !arenaStatusKey(arenaStatus).isEmpty()) {
-            ui.postDelayed(arenaStatusTick, 5_000);
+            boolean matchmaking = arenaStatus.optJSONObject("activeMatch") != null
+                    || arenaStatus.optJSONObject("queue") != null;
+            ui.postDelayed(arenaStatusTick, matchmaking ? 5_000 : 15_000);
         }
     }
 
@@ -2331,8 +2368,11 @@ public final class MainActivity extends Activity {
                     + ":" + match.optString("myMove") + ":" + match.optBoolean("opponentSubmitted");
         }
         JSONObject queue = state.optJSONObject("queue");
-        return queue == null ? "" : "queue:" + queue.optString("mode")
-                + ":" + queue.optString("joined_at") + ":" + queue.optLong("power");
+        if (queue != null) return "queue:" + queue.optString("mode") + ":"
+                + queue.optString("joined_at") + ":" + queue.optLong("power");
+        JSONObject ai = state.optJSONObject("betaAi");
+        return ai == null ? "" : "ai:" + ai.optBoolean("available") + ":" + ai.optString("difficulty")
+                + ":" + state.optBoolean("rankedBanned");
     }
 
     private void pollArenaStatus() {
@@ -2343,8 +2383,6 @@ public final class MainActivity extends Activity {
                     !"arena".equals(activeTab) || isFinishing()) return;
             if (result.ok() && !arenaStatusKey(arenaStatus).equals(arenaStatusKey(result.data))) {
                 content.removeAllViews();
-                addScreenHero("arena");
-                addLiveConfigRefresh("arena");
                 renderArena(result.data);
             } else {
                 scheduleArenaStatusCheck();
@@ -2371,7 +2409,9 @@ public final class MainActivity extends Activity {
             betaNotice.setBackground(gradient(Color.rgb(45, 36, 76), Color.rgb(15, 17, 39),
                     VIOLET, dp(12)));
             betaNotice.addView(text("BETA TESTER · RANKED AI", 8, VIOLET, true));
-            betaNotice.addView(text("Play Ranked against AI. Your results appear in Battle Records. Public rating is unchanged.",
+            betaNotice.addView(text(betaAiAvailable(data)
+                    ? betaAiLabel(data) + " · Results appear in Battle Records."
+                    : "Ranked AI is paused. Casual Arena is available.",
                     8, MUTED, false));
             content.addView(betaNotice, rowParams());
         }
@@ -2495,7 +2535,10 @@ if (isAdminAccount() || data.optBoolean("rankedHidden")) {
             modes.addView(arenaModeTile("CASUAL DUEL","Open matchmaking","⚔",CYAN,()->joinArenaQueue("CASUAL")),new LinearLayout.LayoutParams(0,dp(154),1f));
             if ((betaTester || season != null) && !data.optBoolean("rankedHidden") && !data.optBoolean("rankedBanned")) {
                 LinearLayout.LayoutParams rankedParams=new LinearLayout.LayoutParams(0,dp(154),1f);rankedParams.leftMargin=dp(7);
-                modes.addView(arenaModeTile("RANKED DUEL",betaTester ? "Play against AI" : "Compete for season rank","♜",GOLD_BRIGHT,()->joinArenaQueue("RANKED")),rankedParams);
+                boolean ready = !betaTester || betaAiAvailable(data);
+                modes.addView(arenaModeTile("RANKED DUEL",
+                        betaTester ? betaAiLabel(data) : "Compete for season rank", "♜", GOLD_BRIGHT,
+                        ready ? () -> joinArenaQueue("RANKED", betaTester) : null), rankedParams);
             }
             content.addView(modes,rowParams());
             showNotice("Strike deals damage, Guard reduces incoming damage, and Focus charges your next action.");
@@ -2530,8 +2573,10 @@ if (isAdminAccount() || data.optBoolean("rankedHidden")) {
         tile.addView(copy, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         tile.setForeground(touchSurface(gradient(Color.TRANSPARENT, Color.TRANSPARENT, Color.TRANSPARENT, dp(13))));
         tile.setContentDescription(title + " " + description);
-        tile.setFocusable(true);
-        tile.setOnClickListener(v -> enter.run());
+        tile.setFocusable(enter != null);
+        tile.setEnabled(enter != null);
+        if (enter == null) tile.setAlpha(.65f);
+        else tile.setOnClickListener(v -> enter.run());
         return tile;
     }
 
@@ -2695,7 +2740,10 @@ if (isAdminAccount() || data.optBoolean("rankedHidden")) {
         table.setPadding(dp(10), dp(8), dp(10), dp(9));
         LinearLayout status = new LinearLayout(this);
         status.setGravity(Gravity.CENTER_VERTICAL);
-        String mode = active.optBoolean("betaRanked") ? "Ranked · AI" : humanize(active.optString("mode", "CASUAL"));
+        String difficulty = active.optString("betaAiDifficulty", "");
+        String mode = active.optBoolean("betaRanked")
+                ? "Ranked · AI" + (difficulty.isEmpty() ? "" : " · " + betaAiDifficulty(difficulty))
+                : humanize(active.optString("mode", "CASUAL"));
         String rivalName = active.optString("opponentName", "Opponent")
                 + (active.optBoolean("opponentIsBot") && !active.optBoolean("betaRanked") ? " · AI" : "");
         status.addView(text(mode, 10, GOLD_BRIGHT, true), new LinearLayout.LayoutParams(0, -2, 1f));
@@ -7308,8 +7356,12 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
                         : "Climb the seasonal ladder through tactical duels and earn your place among the top collectors.",
                 "♛", GOLD_BRIGHT);
         if (!adminViewer && !data.optBoolean("rankedBanned") && (beta || season != null)) {
-            TextView enter = button("FIND RANKED MATCH", true);
-            enter.setOnClickListener(v -> joinArenaQueue("RANKED"));
+            boolean ready = !beta || betaAiAvailable(data);
+            String label = beta ? (ready ? "Find Ranked Match · " + betaAiLabel(data) : "Ranked AI Paused")
+                    : "FIND RANKED MATCH";
+            TextView enter = button(label, ready);
+            enter.setEnabled(ready);
+            if (ready) enter.setOnClickListener(v -> joinArenaQueue("RANKED", beta));
             content.addView(enter, rowParams());
         }
         if (season == null || season.length() == 0) {
@@ -8009,22 +8061,35 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
     }
 
     private void joinArenaQueue(String mode) {
-        confirmAction("Find a " + mode + " match?", "CardUniverse will search for an opponent within the current matchmaking rules.", () -> {
-            JSONObject payload = new JSONObject();
-            try { payload.put("mode", mode); } catch (Exception ignored) {}
-            postWithModeDeck("pvp", "/api/arena/queue", payload, result -> ui.post(() -> {
+        joinArenaQueue(mode, false);
+    }
+
+    private void joinArenaQueue(String mode, boolean betaAiOnly) {
+        if (arenaQueueInFlight) return;
+        confirmAction("Find a " + humanize(mode) + " match?",
+                betaAiOnly ? "You will be matched against the Ranked AI." :
+                        "CardUniverse will search under the current matchmaking rules.", () -> {
+            if (arenaQueueInFlight) return;
+            arenaQueueInFlight = true;
+            int generation = activePageRequest;
+            JSONObject body = payload("mode", mode, "betaAiOnly", betaAiOnly);
+            postWithModeDeck("pvp", "/api/arena/queue", body, result -> ui.post(() -> {
+                arenaQueueInFlight = false;
+                if (generation != activePageRequest || !arenaVisible || isFinishing() || isDestroyed()) return;
                 if (!result.ok()) {
                     showResultDialog("Matchmaking unavailable", result.error);
+                    if (betaAiOnly && ("ranked".equals(activeTab) || "arena".equals(activeTab))) renderTab(activeTab);
                     return;
                 }
                 JSONObject active = result.data.optJSONObject("activeMatch");
-                showResultDialog(active != null
-                                ? (active.optBoolean("opponentIsBot") ? "◈ AI OPPONENT FOUND" : "⚔ MATCH FOUND")
-                                : "MATCHMAKING",
-                        active != null ? "Opponent found: " + active.optString("opponentName", "Collector")
-                                + (active.optBoolean("betaRanked") ? "\nRanked Beta · public rating unchanged."
-                                : active.optBoolean("opponentIsBot") ? "\nTraining duel against AI." : "")
-                                : "You have joined the " + mode + " queue.");
+                String title = active == null ? "Matchmaking"
+                        : (active.optBoolean("opponentIsBot") ? "AI Opponent Found" : "Match Found");
+                String bodyText = active == null ? "You have joined the " + humanize(mode) + " queue."
+                        : "Opponent found: " + active.optString("opponentName", "Collector");
+                if (active != null && active.optBoolean("betaRanked")) {
+                    bodyText += "\nDifficulty: " + betaAiDifficulty(active.optString("betaAiDifficulty", "NORMAL"));
+                }
+                showResultDialog(title, bodyText);
                 renderTab("arena");
             }));
         });
@@ -8038,16 +8103,22 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
     }
 
     private void submitArenaMove(String matchId, String move, int turn) {
-        if (matchId == null || matchId.isEmpty()) return;
-        JSONObject payload = new JSONObject();
-        try { payload.put("move", move); payload.put("turn",turn); payload.put("requestId", "arena:"+matchId+":"+turn+":"+UUID.randomUUID()); } catch (Exception ignored) {}
-        api.post("/api/arena/matches/" + matchId + "/move", payload, result -> ui.post(() -> {
+        if (matchId == null || matchId.isEmpty() || arenaMoveInFlight) return;
+        String requestId = "arena:" + matchId + ":" + turn + ":" + UUID.randomUUID();
+        int generation = activePageRequest;
+        arenaMoveInFlight = true;
+        api.postArenaMove("/api/arena/matches/" + Uri.encode(matchId) + "/move",
+                payload("move", move, "turn", turn, "requestId", requestId), result -> ui.post(() -> {
+            arenaMoveInFlight = false;
+            if (generation != activePageRequest || !"arena".equals(activeTab)
+                    || !arenaVisible || isFinishing() || isDestroyed()) return;
             if (!result.ok()) {
-                showResultDialog("Battle state refresh", "Your match stays on the server during the reconnect window. Refreshing the match avoids submitting a second action.\n\n"+result.error);
+                showResultDialog("Reconnecting to Arena",
+                        "Arena will check the server for your latest turn. " + result.error);
                 renderTab("arena");
                 return;
             }
-            if (result.data.optBoolean("completed") && "arena".equals(activeTab)) {
+            if (result.data.optBoolean("completed") || result.data.optBoolean("replayed")) {
                 JSONArray recent = result.data.optJSONArray("recent");
                 if (recent != null) for (int i = 0; i < recent.length(); i++) {
                     JSONObject match = recent.optJSONObject(i);
@@ -8057,6 +8128,10 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
                         return;
                     }
                 }
+            }
+            if (result.data.optBoolean("replayed")) {
+                renderTab("arena");
+                return;
             }
             String message = result.data.optString("message",
                     result.data.optBoolean("waiting") ? "Move locked. Waiting for your opponent." : "Match updated.");
@@ -8069,7 +8144,7 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
         int accent = "STRIKE".equals(action) ? Color.rgb(244, 151, 100)
                 : "GUARD".equals(action) ? Color.rgb(124, 211, 164)
                 : Color.rgb(153, 174, 255);
-        String glyph = "STRIKE".equals(action) ? "⚔" : "GUARD".equals(action) ? "◈" : "✦";
+
 
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
@@ -8077,8 +8152,7 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
         panel.setPadding(dp(18), dp(16), dp(18), dp(16));
         panel.setBackground(gradient(Color.rgb(25, 37, 37), Color.rgb(8, 15, 22), accent, dp(18)));
 
-        FrameLayout stage = new FrameLayout(this);
-        stage.setBackground(gradient(Color.rgb(31, 47, 50), Color.rgb(10, 19, 26), accent, dp(15)));
+        FrameLayout stage = sceneArtwork(R.drawable.firstlight_arena_preview, 15, accent, false);
 
         CardArtView attacker = new CardArtView(this);
         if (arenaLeaderCard != null) bindCardArtwork(attacker, arenaLeaderCard);
@@ -8094,10 +8168,8 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
         defenderParams.rightMargin = dp(7);
         stage.addView(defender, defenderParams);
 
-        TextView rune = text(glyph, 58, accent, true);
-        rune.setGravity(Gravity.CENTER);
-        rune.setShadowLayer(dp(18), 0, 0, accent);
-        stage.addView(rune, new FrameLayout.LayoutParams(-1, -1));
+        ArenaActionEffect visual = new ArenaActionEffect(this, action, accent);
+        stage.addView(visual, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout.LayoutParams stageParams = new LinearLayout.LayoutParams(-1, dp(136));
         stageParams.bottomMargin = dp(12);
         panel.addView(stage, stageParams);
@@ -8120,43 +8192,7 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
                 .setView(panel)
                 .setPositiveButton("CONTINUE", (d, w) -> renderTab("arena"))
                 .create();
-        dialog.setOnShowListener(d -> {
-            rune.setScaleX(0.45f);
-            rune.setScaleY(0.45f);
-            rune.setAlpha(0f);
-            stage.setAlpha(0.65f);
-            attacker.setTranslationX(-dp(13));
-            defender.setTranslationX(dp(13));
-            rune.animate().scaleX(1.08f).scaleY(1.08f).alpha(1f).setDuration(320)
-                    .withEndAction(() -> rune.animate().scaleX(1f).scaleY(1f)
-                            .setDuration(150).start()).start();
-            stage.animate().alpha(1f).setDuration(300).start();
-
-            if ("STRIKE".equals(action)) {
-                attacker.animate().translationX(dp(24)).scaleX(1.08f).scaleY(1.08f)
-                        .setDuration(210).withEndAction(() ->
-                                attacker.animate().translationX(0).scaleX(1f).scaleY(1f)
-                                        .setDuration(190).start()).start();
-                defender.animate().alpha(0.38f).setStartDelay(160).setDuration(100)
-                        .withEndAction(() -> defender.animate().alpha(1f).setDuration(220).start()).start();
-                rune.animate().rotation(-28f).translationY(-dp(6)).setDuration(170)
-                        .withEndAction(() -> rune.animate().rotation(0f).translationY(0)
-                                .setDuration(200).start()).start();
-            } else if ("GUARD".equals(action)) {
-                attacker.animate().scaleX(1.08f).scaleY(1.08f).setDuration(220)
-                        .withEndAction(() -> attacker.animate().scaleX(1f).scaleY(1f)
-                                .setDuration(220).start()).start();
-                rune.animate().rotation(180f).setDuration(420)
-                        .withEndAction(() -> rune.setRotation(0f)).start();
-            } else {
-                rune.animate().scaleX(1.34f).scaleY(1.34f).alpha(0.65f).setDuration(300)
-                        .withEndAction(() -> rune.animate().scaleX(1f).scaleY(1f).alpha(1f)
-                                .setDuration(300).start()).start();
-                attacker.animate().translationY(-dp(8)).setDuration(300)
-                        .withEndAction(() -> attacker.animate().translationY(0)
-                                .setDuration(260).start()).start();
-            }
-        });
+        dialog.setOnShowListener(d -> visual.start(reduceMotionEnabled));
         dialog.show();
     }
 
@@ -9695,7 +9731,8 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
     protected void onResume() {
         super.onResume();
         arenaVisible = true;
-        scheduleArenaStatusCheck();
+        if (arenaStatus != null && "arena".equals(activeTab) && !isAdminAccount()) pollArenaStatus();
+        else if ("ranked".equals(activeTab) && isBetaAccount(null)) renderTab("ranked");
         startAutoSync();
         if (bgmEnabled && gameAudio != null) gameAudio.startAmbient();
     }

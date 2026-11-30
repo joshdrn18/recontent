@@ -5,6 +5,7 @@ const workspaces = [
             ["Players", "Account controls, wallet adjustments and rewards", "players"],
             ["Guild Settings", "Recruitment, minimum level and guild notices", "ops-guild-settings"],
             ["Ranked Security", "Season integrity and account restrictions", "ranked"],
+            ["Ranked AI", "Configure beta matchmaking availability and difficulty", "beta-testers"],
             ["Support Center", "Official contact links shown in the APK", "support"]
         ]
     },
@@ -127,6 +128,73 @@ async function loadMetrics(target, metrics) {
     }
 }
 
+function ruleCard(title, value, description, route, rows = []) {
+    const card = el("article", "fo-rule");
+    card.append(el("h4", "", title), el("strong", "", value), el("p", "fo-muted", description));
+    if (rows.length) {
+        const detail = el("details", "fo-rule-detail");
+        const list = el("ul");
+        for (const row of rows) list.append(el("li", "", row));
+        detail.append(el("summary", "", "View current values"), list);
+        card.append(detail);
+    }
+    card.append(jump("Open settings", route, "fo-text-link"));
+    return card;
+}
+
+function updatedAt(value) {
+    return value ? "Saved " + value.replace("T", " ").replace(/Z$/, "") + " UTC." : "";
+}
+
+function liveRules() {
+    const section = el("section", "fo-section");
+    const heading = sectionTitle("Live APK rules", "Current values from the game server and when edits take effect.");
+    const refresh = el("button", "fo-action fo-rule-refresh", "Refresh rules");
+    refresh.type = "button";
+    heading.append(refresh);
+    const status = el("p", "fo-muted");
+    status.setAttribute("role", "status");
+    const grid = el("div", "fo-rule-grid");
+    section.append(heading, status, grid);
+
+    async function load() {
+        refresh.disabled = true;
+        status.textContent = "Loading live rules…";
+        try {
+            const response = await fetch("/api/admin/game-rule-status", {credentials:"same-origin",cache:"no-store"});
+            const data = await response.json();
+            if (!response.ok || !data.ok) throw new Error(data.error || "Live rules could not load.");
+            const ai = data.ranked.ai;
+            const gates = data.dungeon.gates;
+            const resting = gates.find(gate => gate.slug === data.dungeon.resting);
+            const packs = data.summon.packs;
+            grid.replaceChildren(
+                ruleCard("Ranked AI", ai ? (ai.enabled ? "Open" : "Paused") + " · " + ai.difficulty : "Unavailable",
+                    "Availability and difficulty apply when a new beta duel starts.", "beta-testers",
+                    [updatedAt(ai?.updatedAt), data.ranked.season ? "Public season · " + data.ranked.season.name : "No active public season"].filter(Boolean)),
+                ruleCard("Summon", packs.length + " active packs",
+                    "Pack odds are read on the next open. Banner and pity rules apply to each draw.", "packs",
+                    packs.map(pack => pack.name + " · " + pack.cards_per_pack + " cards · " + pack.odds_slots + " slots with configured odds")),
+                ruleCard("Dungeon", (gates.length - (resting ? 1 : 0)) + " gates open",
+                    "Availability and floor count apply at run start. Difficulty and step rewards are read on upcoming steps.", "live/dungeons",
+                    [resting ? resting.name + " rests on " + data.dungeon.day + " (Malaysia time)." : "",
+                        ...gates.map(gate => gate.name + " · Difficulty " + gate.difficulty + " · " + gate.floors + " floors for new runs")].filter(Boolean)),
+                ruleCard("Guild", data.guild.recruiting + " of " + data.guild.total + " recruiting",
+                    "Recruitment and minimum level are checked on the next join.", "ops-guild-settings",
+                    [updatedAt(data.guild.updatedAt)].filter(Boolean))
+            );
+            status.textContent = "";
+        } catch (error) {
+            status.textContent = error.message;
+        } finally {
+            refresh.disabled = false;
+        }
+    }
+    refresh.addEventListener("click", load);
+    void load();
+    return section;
+}
+
 export function mount(root) {
     const page = el("section", "firstlight-overview");
     const hero = el("header", "fo-hero");
@@ -154,7 +222,7 @@ export function mount(root) {
     const status = el("p", "fo-metric-status fo-muted");
     status.setAttribute("aria-live", "polite");
     summary.append(status);
-    page.append(summary);
+    page.append(summary, liveRules());
 
     const tools = el("section", "fo-section");
     const heading = sectionTitle("Management workspaces", "Open the editor for the system you want to manage.");

@@ -151,15 +151,35 @@ public final class ApiClient {
         });
     }
 
+    void postArenaMove(String path, JSONObject body, Callback callback) {
+        String currentSession = session;
+        executor.execute(() -> {
+            if (!java.util.Objects.equals(currentSession, session)) {
+                callback.complete(new Result(401, null, "Sign in again to continue this duel."));
+                return;
+            }
+            Result result = executeRequest("POST", path, body, 6000, 9000);
+            if ((result.status == 0 || result.status >= 500)
+                    && java.util.Objects.equals(currentSession, session)) {
+                result = executeRequest("POST", path, body, 6000, 9000);
+            }
+            callback.complete(result);
+        });
+    }
+
     private Result executeRequest(String method, String path, JSONObject body) {
+        return executeRequest(method, path, body, 15000, 20000);
+    }
+
+    private Result executeRequest(String method, String path, JSONObject body, int connectTimeout, int readTimeout) {
         HttpURLConnection connection = null;
         Result result;
         try {
             URL url = new URL(API_ROOT + path);
             connection = (HttpURLConnection) url.openConnection();
             connection.setRequestMethod(method);
-            connection.setConnectTimeout(15000);
-            connection.setReadTimeout(20000);
+            connection.setConnectTimeout(connectTimeout);
+            connection.setReadTimeout(readTimeout);
             connection.setUseCaches(false);
             connection.setRequestProperty("Accept", "application/json");
             connection.setRequestProperty("X-Client-Platform", "android-native");

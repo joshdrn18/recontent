@@ -200,3 +200,18 @@ body:has(#content .firstlight-overview) #cu-export { display: none; }
     .fo-search { grid-area: auto; width: 100%; margin-top: 4px; }
     .fo-group .fo-tool { min-height: 44px; }
 }
+
+.fo-rule-grid { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px; }
+.fo-rule {
+    display:grid;align-content:start;gap:6px;min-width:0;overflow-wrap:anywhere;
+    padding:13px;border:1px solid var(--fo-line);border-radius:10px;background:var(--fo-panel);
+}
+.fo-rule h4 { font-size:13px;color:var(--fo-muted); }
+.fo-rule > strong { font-size:18px;color:var(--fo-ink); }
+.fo-rule p,.fo-rule-detail { font-size:12px; }
+.fo-rule-detail summary { cursor:pointer;color:var(--fo-gold); }
+.fo-rule-detail ul { padding:5px 0 0 17px; }
+.fo-rule-detail li + li { margin-top:4px; }
+.fo-rule-refresh { grid-area:1 / 2 / span 2 / 3;justify-self:end;cursor:pointer; }
+@media (max-width:1100px) { .fo-rule-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (max-width:560px) { .fo-rule-grid { grid-template-columns:1fr; } }
