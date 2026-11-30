@@ -1,5 +1,5 @@
 <resources>
-    <color name="app_bg">#070A16</color>
-    <color name="app_accent">#8F74FF</color>
-    <color name="app_accent_bright">#B7EFFF</color>
+    <color name="app_bg">#090F14</color>
+    <color name="app_accent">#D8AD65</color>
+    <color name="app_accent_bright">#F8DAA3</color>
 </resources>

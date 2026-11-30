@@ -51,27 +51,50 @@ import java.util.Map;
 import java.util.UUID;
 
 public final class MainActivity extends Activity {
-    private static final int BG = Color.rgb(7, 10, 22);
-    private static final int PANEL = Color.rgb(15, 21, 42);
-    private static final int PANEL_LIGHT = Color.rgb(26, 36, 64);
-    private static final int GOLD = Color.rgb(234, 188, 95);
+    private static final int BG = Color.rgb(9, 15, 20);
+    private static final int PANEL = Color.rgb(16, 25, 32);
+    private static final int PANEL_LIGHT = Color.rgb(27, 39, 47);
+    private static final int GOLD = Color.rgb(216, 173, 101);
     private static final int VIOLET = Color.rgb(143, 116, 255);
     private static final int CYAN = Color.rgb(75, 218, 220);
     private static final int BLUE = Color.rgb(86, 154, 255);
     private static final int PINK = Color.rgb(242, 112, 174);
-    private static final int GOLD_BRIGHT = Color.rgb(255, 224, 154);
-    private static final int TEXT = Color.rgb(241, 242, 255);
-    private static final int MUTED = Color.rgb(158, 169, 198);
+    private static final int GOLD_BRIGHT = Color.rgb(248, 218, 163);
+    private static final int TEXT = Color.rgb(244, 237, 225);
+    private static final int MUTED = Color.rgb(166, 184, 189);
     private static final int GREEN = Color.rgb(104, 219, 190);
     private static final int RED = Color.rgb(255, 112, 142);
 
+    private static final int LINE = Color.rgb(53, 70, 74);
+    private static final Typeface DISPLAY = Typeface.create("serif", Typeface.BOLD);
+    private static final String[][] DOCK = {
+            {"home", "Home"}, {"collection", "Cards"}, {"formation", "Team"},
+            {"summon", "Summon"}, {"arena", "Arena"}, {"more", "More"}
+    };
+    private static final String[][] PLAY_DESTINATIONS = {
+            {"adventure", "Adventure"}, {"ranked", "Ranked"}, {"training", "Training Grounds"},
+            {"dungeons", "Dungeon"}, {"raids", "World Raid"}, {"tower", "Weekly Tower"},
+            {"battle_history", "Battle Records"}, {"leaderboards", "Rankings"}
+    };
+    private static final String[][] COLLECTION_DESTINATIONS = {
+            {"encyclopedia", "Encyclopedia"}, {"binders", "Binders"}, {"binder_completion", "Binder Rewards"},
+            {"evolution", "Evolution"}, {"mastery", "Card Mastery"}, {"summon_history", "Summon History"},
+            {"trades", "Trades"}, {"shop", "Shop"}
+    };
+    private static final String[][] REALM_DESTINATIONS = {
+            {"missions", "Missions"}, {"events", "Events"}, {"world_events", "World Events"},
+            {"progression", "Level Rewards"}, {"journey", "Player Journey"}, {"achievements", "Achievements"},
+            {"showcase", "Showcase"}, {"guild", "Guild"}, {"guild_coop", "Guild Activities"},
+            {"friends", "Friends"}, {"chat", "Chat"}, {"inbox", "Inbox"},
+            {"wallet_history", "Wallet History"}, {"settings", "Settings"}
+    };
+
     private final Handler ui = new Handler(Looper.getMainLooper());
     private ApiClient api;
-    private FrameLayout frame;
     private LinearLayout appRoot;
     private LinearLayout mainColumn;
     private LinearLayout content;
-    private LinearLayout rail;
+    private ScrollView screenScroll;
     private TextView pageTitle;
     private TextView accountLabel;
     private TextView currencyLabel;
@@ -180,7 +203,7 @@ public final class MainActivity extends Activity {
 
     private ImageView firstlightCrest() {
         ImageView crest = new ImageView(this);
-        crest.setImageResource(R.drawable.firstlight_crest);
+        crest.setImageResource(R.drawable.firstlight_mark);
         crest.setScaleType(ImageView.ScaleType.FIT_CENTER);
         crest.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         return crest;
@@ -188,30 +211,20 @@ public final class MainActivity extends Activity {
 
     private void showSplash() {
         showingAuth = false;
-        FrameLayout splash = new FrameLayout(this);
-        splash.setBackground(gradient(BG, Color.rgb(17, 39, 31), GOLD, 0));
+        FrameLayout splash = sceneArtwork(R.drawable.firstlight_key_art, 0, Color.TRANSPARENT, false);
         LinearLayout center = new LinearLayout(this);
         center.setGravity(Gravity.CENTER);
         center.setOrientation(LinearLayout.VERTICAL);
-        ImageView sigil = firstlightCrest();
-        TextView brand = text("CARDUNIVERSE", 23, TEXT, true);
-        brand.setLetterSpacing(0.15f);
-        brand.setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.BOLD));
+        center.addView(firstlightCrest(), new LinearLayout.LayoutParams(dp(92), dp(98)));
+        TextView brand = displayText("CardUniverse", 32, TEXT);
         brand.setGravity(Gravity.CENTER);
-        TextView subtitle = text("FIRSTLIGHT REALM  ·  ANDROID", 9, GOLD, true);
-        subtitle.setLetterSpacing(0.2f);
-        subtitle.setGravity(Gravity.CENTER);
+        center.addView(brand);
         ProgressBar spinner = new ProgressBar(this);
         spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(GOLD));
-        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(dp(30), dp(30));
-        sp.topMargin = dp(24);
-        center.addView(sigil, new LinearLayout.LayoutParams(dp(114), dp(114)));
-        center.addView(brand);
-        center.addView(subtitle);
-        center.addView(spinner, sp);
-        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
-        splash.addView(center, cp);
+        LinearLayout.LayoutParams spinnerSize = new LinearLayout.LayoutParams(dp(24), dp(24));
+        spinnerSize.topMargin = dp(17);
+        center.addView(spinner, spinnerSize);
+        splash.addView(center, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         setContentView(splash);
     }
 
@@ -278,7 +291,7 @@ public final class MainActivity extends Activity {
         registering = register;
         requestBusy = false;
         FrameLayout root = new FrameLayout(this);
-        root.setBackground(gradient(BG, Color.rgb(16, 34, 28), Color.rgb(75, 93, 68), 0));
+        root.setBackground(gradient(BG, Color.rgb(18, 31, 35), Color.TRANSPARENT, 0));
 
         boolean compact = isCompactLayout();
         LinearLayout split = new LinearLayout(this);
@@ -286,76 +299,25 @@ public final class MainActivity extends Activity {
         split.setPadding(dp(compact ? 14 : 18), dp(compact ? 10 : 14),
                 dp(compact ? 14 : 18), dp(compact ? 14 : 14));
 
-        LinearLayout world = new LinearLayout(this);
-        world.setOrientation(LinearLayout.VERTICAL);
-        world.setGravity(compact ? Gravity.TOP : Gravity.CENTER_VERTICAL);
-        world.setPadding(dp(compact ? 4 : 20), dp(compact ? 4 : 14),
-                dp(compact ? 4 : 18), dp(compact ? 2 : 14));
-        TextView eyebrow = text("A NEW CHAPTER BEGINS", 9, GOLD, true);
-        eyebrow.setLetterSpacing(0.24f);
-        TextView title = text(compact ? "ENTER THE FIRSTLIGHT REALM" : "ENTER THE\nFIRSTLIGHT REALM",
-                compact ? 19 : 29, TEXT, true);
-        title.setLineSpacing(0, 0.94f);
-        TextView copy = text("Collect rare cards. Build your formation.\nExplore a living universe made for collectors.", 11, MUTED, false);
-        copy.setLineSpacing(dp(4), 1f);
-
-        FrameLayout artwork = new FrameLayout(this);
-        artwork.setBackground(gradient(Color.rgb(35, 65, 49), Color.rgb(13, 25, 22), Color.rgb(120, 105, 71), dp(18)));
-        artwork.setClipToOutline(true);
-        if (!compact) {
-            artwork.addView(new FirstlightSceneView(this, FirstlightSceneView.Scene.GATE,
-                    false, reduceMotionEnabled, false), new FrameLayout.LayoutParams(-1, -1));
-        }
+        FrameLayout world = sceneArtwork(R.drawable.firstlight_key_art, 17, LINE, false);
+        LinearLayout branding = new LinearLayout(this);
+        branding.setOrientation(LinearLayout.VERTICAL);
+        branding.setPadding(dp(17), dp(10), dp(17), dp(15));
         ImageView crest = firstlightCrest();
-        int crestSize = dp(compact ? 74 : 84);
-        FrameLayout.LayoutParams crestP = new FrameLayout.LayoutParams(crestSize, crestSize,
-                compact ? Gravity.CENTER_VERTICAL | Gravity.END : Gravity.TOP | Gravity.START);
-        crestP.setMargins(dp(5), dp(2), dp(9), 0);
-        artwork.addView(crest, crestP);
-        LinearLayout artCaption = new LinearLayout(this);
-        artCaption.setOrientation(LinearLayout.VERTICAL);
-        artCaption.setPadding(dp(15), 0, 0, dp(13));
-        TextView c1 = text("THE ARCHIVE IS OPEN", 8, GOLD, true);
-        TextView c2 = text("Your collection awaits.", 12, TEXT, true);
-        artCaption.addView(c1);
-        artCaption.addView(c2);
-        FrameLayout.LayoutParams cap = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START);
-        artwork.addView(artCaption, cap);
-
-        LinearLayout facts = new LinearLayout(this);
-        facts.setOrientation(LinearLayout.HORIZONTAL);
-        facts.setGravity(Gravity.CENTER_VERTICAL);
-        TextView f1 = text("✧  COLLECT", 8, GOLD_BRIGHT, true);
-        TextView f2 = text("⚔  BATTLE", 8, GOLD_BRIGHT, true);
-        TextView f3 = text("◈  DISCOVER", 8, GOLD_BRIGHT, true);
-        facts.addView(f1, weightParams(1));
-        facts.addView(f2, weightParams(1));
-        facts.addView(f3, weightParams(1));
-
-        world.addView(eyebrow);
-        addGap(world, compact ? 4 : 9);
-        world.addView(title);
-        addGap(world, compact ? 3 : 10);
-        world.addView(copy);
-        addGap(world, compact ? 7 : 14);
-        LinearLayout.LayoutParams artworkParams = compact
-                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(86))
-                : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        world.addView(artwork, artworkParams);
-        addGap(world, compact ? 6 : 12);
-        world.addView(facts);
+        branding.addView(crest, new LinearLayout.LayoutParams(dp(54), dp(56)));
+        TextView realmTitle = displayText("CardUniverse", compact ? 24 : 34, TEXT);
+        branding.addView(realmTitle);
+        branding.addView(text("Firstlight Realm", 11, GOLD_BRIGHT, true));
+        world.addView(branding, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
 
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
         form.setGravity(compact ? Gravity.TOP : Gravity.CENTER_VERTICAL);
         form.setPadding(dp(compact ? 15 : 22), dp(compact ? 13 : 18),
                 dp(compact ? 15 : 22), dp(compact ? 13 : 18));
-        form.setBackground(gradient(Color.rgb(24, 35, 30), Color.rgb(13, 22, 19), Color.rgb(119, 102, 67), dp(18)));
+        form.setBackground(gradient(PANEL_LIGHT, PANEL, LINE, dp(17)));
 
-        TextView mini = text("✦  CARDUNIVERSE", 9, GOLD, true);
-        mini.setLetterSpacing(0.14f);
-        TextView heading = text(register ? "Create your account" : "Welcome back", 22, TEXT, true);
+        TextView heading = displayText(register ? "Create your account" : "Sign in", compact ? 22 : 26, TEXT);
         TextView hint = text(register ? "Begin your collection in the Firstlight Realm." : "Sign in to return to your collection.", 10, MUTED, false);
         EditText nameField = editField("Display name", false);
         EditText usernameField = editField("Username (3–20 letters, numbers, _)", false);
@@ -376,12 +338,6 @@ public final class MainActivity extends Activity {
         switchMode.setPadding(0, dp(11), 0, dp(5));
         switchMode.setOnClickListener(v -> showAuth(!register, ""));
 
-        TextView security = text("SECURE SIGN-IN  ·  YOUR GAME DATA STAYS SAVED", 7, MUTED, true);
-        security.setGravity(Gravity.CENTER);
-        security.setLetterSpacing(0.05f);
-
-        form.addView(mini);
-        addGap(form, compact ? 7 : 13);
         form.addView(heading);
         addGap(form, 4);
         form.addView(hint);
@@ -395,9 +351,6 @@ public final class MainActivity extends Activity {
         addGap(form, 7);
         form.addView(submit, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
         form.addView(switchMode);
-        addGap(form, 5);
-        form.addView(security);
-
         submit.setOnClickListener(v -> {
             if (requestBusy) return;
             String email = emailField.getText().toString().trim();
@@ -448,8 +401,7 @@ public final class MainActivity extends Activity {
         });
 
         if (compact) {
-            split.addView(world, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            split.addView(world, new LinearLayout.LayoutParams(-1, dp(138)));
             LinearLayout.LayoutParams formParams = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             formParams.topMargin = dp(10);
@@ -462,9 +414,15 @@ public final class MainActivity extends Activity {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         } else {
             split.addView(world, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
-            LinearLayout.LayoutParams formParams = new LinearLayout.LayoutParams(dp(330), ViewGroup.LayoutParams.MATCH_PARENT);
+            LinearLayout.LayoutParams formParams = new LinearLayout.LayoutParams(dp(330), -1);
             formParams.leftMargin = dp(12);
-            split.addView(form, formParams);
+            ScrollView formScroll = new ScrollView(this);
+            formScroll.setFillViewport(true);
+            formScroll.setVerticalScrollBarEnabled(false);
+            formScroll.setBackground(gradient(PANEL_LIGHT, PANEL, LINE, dp(17)));
+            form.setBackgroundColor(Color.TRANSPARENT);
+            formScroll.addView(form, new ScrollView.LayoutParams(-1, -2));
+            split.addView(formScroll, formParams);
             root.addView(split, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
@@ -487,186 +445,176 @@ public final class MainActivity extends Activity {
 
     private void showApp() {
         showingAuth = false;
-        boolean compact = isCompactLayout();
-        compactLayout = compact;
+        compactLayout = isCompactLayout();
         navLabels.clear();
-        rail = null;
         appRoot = new LinearLayout(this);
-        appRoot.setOrientation(compact ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        appRoot.setOrientation(compactLayout ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         appRoot.setBackgroundColor(BG);
 
-        String[][] items = {
-                {"home", "HOME"},
-                {"collection", "CARDS"},
-                {"encyclopedia", "ENCYCLOPEDIA"},
-                {"binders", "BINDERS"},
-                {"formation", "TEAM"},
-                {"evolution", "EVOLVE"},
-                {"achievements", "RECORDS"},
-                {"progression", "REWARDS"},
-                {"journey", "JOURNEY"},
-                {"events", "EVENTS"},
-                {"leaderboards", "RANKINGS"},
-                {"ranked", "RANKED"},
-                {"summon", "SUMMON"},
-                {"adventure", "ADVENTURE"},
-                {"dungeons", "DUNGEON"},
-                {"raids", "RAIDS"},
-                {"arena", "ARENA"},
-                {"training", "TRAINING"},
-                {"trades", "TRADES"},
-                {"friends", "FRIENDS"},
-                {"chat", "CHAT"},
-                {"missions", "MISSIONS"},
-                {"shop", "SHOP"},
-                {"inbox", "INBOX"},
-                {"guild", "GUILD"},
-                {"settings", "SETTINGS"}
-        };
+        LinearLayout navigation = new LinearLayout(this);
+        navigation.setOrientation(compactLayout ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        navigation.setGravity(Gravity.CENTER);
+        navigation.setPadding(dp(5), dp(5), dp(5), dp(5));
+        navigation.setBackground(gradient(PANEL_LIGHT, BG, LINE, dp(16)));
+        for (String[] item : DOCK) addDockItem(navigation, item[0], item[1]);
 
-        if (!compact) {
-            rail = new LinearLayout(this);
+        if (!compactLayout) {
+            LinearLayout rail = new LinearLayout(this);
             rail.setOrientation(LinearLayout.VERTICAL);
-            rail.setPadding(dp(7), dp(9), dp(7), dp(8));
-            rail.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-            rail.setBackground(gradient(Color.rgb(20, 22, 47), Color.rgb(8, 11, 25), Color.rgb(72, 65, 125), 0));
-            appRoot.addView(rail, new LinearLayout.LayoutParams(dp(82), ViewGroup.LayoutParams.MATCH_PARENT));
-
-            ImageView emblem = firstlightCrest();
-            rail.addView(emblem, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(51)));
-            TextView brand = text("CU", 8, GOLD, true);
-            brand.setGravity(Gravity.CENTER);
-            brand.setLetterSpacing(0.18f);
-            rail.addView(brand, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(20)));
-            addDivider(rail, true);
-
-            ScrollView navScroll = new ScrollView(this);
-            navScroll.setFillViewport(false);
-            LinearLayout navStack = new LinearLayout(this);
-            navStack.setOrientation(LinearLayout.VERTICAL);
-            for (String[] item : items) addNavItem(navStack, item[0], item[1]);
-            navScroll.addView(navStack);
-            rail.addView(navScroll, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            rail.setPadding(dp(8), dp(6), 0, dp(8));
+            ScrollView scroll = new ScrollView(this);
+            scroll.setVerticalScrollBarEnabled(false);
+            scroll.setFillViewport(true);
+            scroll.addView(navigation, new ScrollView.LayoutParams(-1, -2));
+            rail.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+            appRoot.addView(rail, new LinearLayout.LayoutParams(dp(83), -1));
         }
 
         mainColumn = new LinearLayout(this);
         mainColumn.setOrientation(LinearLayout.VERTICAL);
-        mainColumn.setPadding(dp(compact ? 10 : 12), dp(compact ? 7 : 9),
-                dp(compact ? 10 : 14), dp(compact ? 6 : 8));
-        appRoot.addView(mainColumn, compact
-                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-                : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        mainColumn.setPadding(dp(12), dp(6), dp(12), 0);
+        appRoot.addView(mainColumn, compactLayout
+                ? new LinearLayout.LayoutParams(-1, 0, 1f) : new LinearLayout.LayoutParams(0, -1, 1f));
+        mainColumn.addView(createRealmHeader(), new LinearLayout.LayoutParams(-1, dp(54)));
 
-        LinearLayout top = new LinearLayout(this);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setPadding(dp(4), 0, dp(4), dp(5));
-        pageTitle = text(compact ? "CARDUNIVERSE" : "REALM OVERVIEW",
-                compact ? 11 : 13, TEXT, true);
-        pageTitle.setSingleLine(true);
-        pageTitle.setLetterSpacing(0.09f);
-        top.addView(pageTitle, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        LinearLayout right = new LinearLayout(this);
-        right.setGravity(Gravity.CENTER_VERTICAL);
-        right.setPadding(dp(5),dp(4),dp(7),dp(4));
-        right.setBackground(gradient(Color.rgb(33,39,65),Color.rgb(12,19,34),Color.rgb(151,120,79),dp(13)));
-        right.setMinimumHeight(dp(48));
-        right.setContentDescription("Open collector profile");
-        right.setFocusable(true);
-        right.setOnClickListener(v -> showPlayerProfile());
-        String collectorName=me.optString("display_name","Collector");
-        FrameLayout avatarRing=phase11Avatar(collectorName,me.optString("avatarUrl",me.optString("avatar_url","")),GOLD_BRIGHT);
-        right.addView(avatarRing,new LinearLayout.LayoutParams(dp(40),dp(40)));
-        LinearLayout account=new LinearLayout(this);account.setOrientation(LinearLayout.VERTICAL);account.setGravity(Gravity.CENTER_VERTICAL);
-        account.setPadding(dp(8),0,dp(5),0);
-        accountLabel=text(collectorName,11,TEXT,true);accountLabel.setSingleLine(true);accountLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        accountLabel.setMaxWidth(dp(compact?86:160));account.addView(accountLabel);
-        currencyLabel=text("LV "+formatNumber(me.optLong("collector_level",1))+"  ·  PROFILE",8,GOLD_BRIGHT,true);
-        currencyLabel.setSingleLine(true);currencyLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);currencyLabel.setMaxWidth(dp(compact?96:170));account.addView(currencyLabel);
-        right.addView(account,new LinearLayout.LayoutParams(-2,-2));
-        TextView open=text("›",20,GOLD_BRIGHT,true);open.setGravity(Gravity.CENTER);
-        right.addView(open,new LinearLayout.LayoutParams(dp(15),-1));
-        top.addView(right,new LinearLayout.LayoutParams(-2,dp(48)));
-        mainColumn.addView(top,new LinearLayout.LayoutParams(-1,dp(54)));
-
-        if (compact) {
-            HorizontalScrollView navScroll = new HorizontalScrollView(this);
-            navScroll.setHorizontalScrollBarEnabled(false);
-            navScroll.setFillViewport(false);
-            LinearLayout navStack = new LinearLayout(this);
-            navStack.setOrientation(LinearLayout.HORIZONTAL);
-            for (String[] item : items) addCompactNavItem(navStack, item[0], item[1]);
-            navScroll.addView(navStack);
-            mainColumn.addView(navScroll, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(43)));
-        }
-        addDivider(mainColumn, false);
-
-        ScrollView scroller = new ScrollView(this);
-        scroller.setFillViewport(false);
-        scroller.setClipToPadding(false);
+        screenScroll = new ScrollView(this);
+        screenScroll.setFillViewport(false);
+        screenScroll.setClipToPadding(false);
+        screenScroll.setVerticalScrollBarEnabled(false);
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(compact ? 1 : 3), dp(compact ? 8 : 11),
-                dp(compact ? 1 : 3), dp(22));
-        scroller.addView(content);
-        mainColumn.addView(scroller, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        content.setPadding(0, dp(6), 0, dp(16));
+        screenScroll.addView(content, new ScrollView.LayoutParams(-1, -2));
+        mainColumn.addView(screenScroll, new LinearLayout.LayoutParams(-1, 0, 1f));
 
+        if (compactLayout) {
+            LinearLayout.LayoutParams dock = new LinearLayout.LayoutParams(-1, dp(59));
+            dock.setMargins(dp(8), 0, dp(8), dp(6));
+            appRoot.addView(navigation, dock);
+        }
         setContentView(appRoot);
-        refreshNav();
         renderTab(activeTab == null ? "home" : activeTab);
         loadAdminProfile();
         startAutoSync();
     }
 
-    private void addCompactNavItem(LinearLayout target, String key, String label) {
-        LinearLayout item = new LinearLayout(this);
-        item.setGravity(Gravity.CENTER);
-        item.setOrientation(LinearLayout.HORIZONTAL);
-        item.setPadding(dp(10), dp(6), dp(10), dp(6));
-        item.setBackground(gradient(PANEL, PANEL, Color.TRANSPARENT, dp(9)));
-        ImageView glyph = navIcon(key);
-        TextView name = text(label, 7, MUTED, true);
-        name.setGravity(Gravity.CENTER);
-        name.setLetterSpacing(0.02f);
-        LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        nameParams.leftMargin = dp(5);
-        item.addView(glyph, new LinearLayout.LayoutParams(dp(17), dp(17)));
-        item.addView(name, nameParams);
-        item.setContentDescription(label);
-        item.setFocusable(true);
-        item.setOnClickListener(v -> renderTab(key));
-        LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
-        itemParams.rightMargin = dp(5);
-        target.addView(item, itemParams);
-        navLabels.put(key, name);
+    private LinearLayout createRealmHeader() {
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView emblem = firstlightCrest();
+        header.addView(emblem, new LinearLayout.LayoutParams(dp(34), dp(38)));
+        pageTitle = displayText("CardUniverse", compactLayout ? 17 : 20, TEXT);
+        pageTitle.setSingleLine(true);
+        pageTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams titleSize = new LinearLayout.LayoutParams(0, -2, 1f);
+        titleSize.leftMargin = dp(8);
+        header.addView(pageTitle, titleSize);
+
+        String name = me.optString("display_name", "Collector");
+        LinearLayout profile = new LinearLayout(this);
+        profile.setGravity(Gravity.CENTER_VERTICAL);
+        profile.setPadding(dp(5), 0, dp(8), 0);
+        profile.setBackground(touchSurface(gradient(PANEL_LIGHT, PANEL, LINE, dp(12))));
+        profile.setContentDescription("Open collector profile");
+        profile.setFocusable(true);
+        profile.setOnClickListener(v -> showPlayerProfile());
+        FrameLayout avatar = phase11Avatar(name, me.optString("avatarUrl", me.optString("avatar_url", "")), GOLD);
+        profile.addView(avatar, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        LinearLayout copy = new LinearLayout(this);
+        copy.setOrientation(LinearLayout.VERTICAL);
+        copy.setPadding(dp(8), 0, dp(5), 0);
+        accountLabel = text(name, 11, TEXT, true);
+        accountLabel.setSingleLine(true);
+        accountLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        accountLabel.setMaxWidth(dp(compactLayout ? 86 : 154));
+        copy.addView(accountLabel);
+        currencyLabel = text("LEVEL " + formatNumber(me.optLong("collector_level", 1)), 9, GOLD_BRIGHT, true);
+        copy.addView(currencyLabel);
+        profile.addView(copy, new LinearLayout.LayoutParams(-2, -2));
+        profile.addView(text("›", 18, GOLD_BRIGHT, true));
+        header.addView(profile, new LinearLayout.LayoutParams(-2, dp(46)));
+        return header;
     }
 
-    private void addNavItem(LinearLayout target, String key, String label) {
+    private void addDockItem(LinearLayout target, String key, String label) {
         LinearLayout item = new LinearLayout(this);
         item.setGravity(Gravity.CENTER);
         item.setOrientation(LinearLayout.VERTICAL);
-        item.setPadding(dp(2), dp(7), dp(2), dp(7));
-        item.setBackground(gradient(PANEL, PANEL, Color.TRANSPARENT, dp(9)));
-        ImageView glyph = navIcon(key);
-        TextView name = text(label, 6, MUTED, true);
+        item.setPadding(dp(2), dp(4), dp(2), dp(4));
+        item.addView(navIcon(key), new LinearLayout.LayoutParams(dp(20), dp(20)));
+        TextView name = text(label, 9, MUTED, true);
+        name.setSingleLine(true);
         name.setGravity(Gravity.CENTER);
-        name.setLetterSpacing(0.03f);
-        item.addView(glyph, new LinearLayout.LayoutParams(dp(17), dp(17)));
         item.addView(name);
         item.setContentDescription(label);
         item.setFocusable(true);
-        item.setOnClickListener(v -> renderTab(key));
-        target.addView(item, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(47)));
-        LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3));
-        View spacer = new View(this);
-        target.addView(spacer, gap);
+        item.setOnClickListener(v -> {
+            if ("more".equals(key)) showRealmMenu();
+            else renderTab(key);
+        });
+        LinearLayout.LayoutParams size = compactLayout
+                ? new LinearLayout.LayoutParams(0, -1, 1f) : new LinearLayout.LayoutParams(-1, dp(49));
+        if (!compactLayout) size.bottomMargin = dp(3);
+        target.addView(item, size);
         navLabels.put(key, name);
+    }
+
+    private void showRealmMenu() {
+        android.app.Dialog dialog = new android.app.Dialog(this);
+        LinearLayout shell = phase11Sheet("", "Realm Menu", "", GOLD);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
+        LinearLayout destinations = new LinearLayout(this);
+        destinations.setOrientation(LinearLayout.VERTICAL);
+        addMenuGroup(destinations, dialog, "Play", PLAY_DESTINATIONS);
+        addMenuGroup(destinations, dialog, "Collection", COLLECTION_DESTINATIONS);
+        addMenuGroup(destinations, dialog, "Realm & Account", REALM_DESTINATIONS);
+        scroll.addView(destinations);
+        shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+        TextView close = button("Close", false);
+        close.setOnClickListener(v -> dialog.dismiss());
+        LinearLayout.LayoutParams closeSize = new LinearLayout.LayoutParams(-1, dp(44));
+        closeSize.topMargin = dp(8);
+        shell.addView(close, closeSize);
+        phase11ShowSheet(dialog, shell, 660);
+    }
+
+    private void addMenuGroup(LinearLayout parent, android.app.Dialog dialog, String heading, String[][] links) {
+        TextView label = displayText(heading, 16, GOLD_BRIGHT);
+        label.setPadding(0, dp(8), 0, dp(5));
+        parent.addView(label);
+        for (int i = 0; i < links.length; i += 2) {
+            LinearLayout row = new LinearLayout(this);
+            for (int j = i; j < Math.min(links.length, i + 2); j++) {
+                String key = links[j][0];
+                String name = links[j][1];
+                LinearLayout tile = new LinearLayout(this);
+                tile.setGravity(Gravity.CENTER_VERTICAL);
+                tile.setPadding(dp(8), dp(5), dp(6), dp(5));
+                tile.setBackground(touchSurface(gradient(PANEL_LIGHT, PANEL, LINE, dp(10))));
+                ImageView icon = navIcon(key);
+                icon.setColorFilter(GOLD);
+                tile.addView(icon, new LinearLayout.LayoutParams(dp(17), dp(17)));
+                TextView title = text(name, 11, TEXT, true);
+                title.setPadding(dp(7), 0, 0, 0);
+                title.setMaxLines(2);
+                tile.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+                tile.setContentDescription(name);
+                tile.setFocusable(true);
+                tile.setOnClickListener(v -> {
+                    dialog.dismiss();
+                    if ("battle_history".equals(key)) openBattleHistory("ARENA", 0);
+                    else renderTab(key);
+                });
+                LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(0, -1, 1f);
+                if (j > i) size.leftMargin = dp(6);
+                row.addView(tile, size);
+            }
+            if (i + 1 == links.length) row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, dp(48));
+            size.bottomMargin = dp(6);
+            parent.addView(row, size);
+        }
     }
 
     private ImageView navIcon(String key) {
@@ -682,6 +630,10 @@ public final class MainActivity extends Activity {
             case "journey", "missions" -> R.drawable.nav_scroll;
             case "progression", "trades", "shop" -> R.drawable.nav_coin;
             case "settings" -> R.drawable.nav_settings;
+            case "more" -> R.drawable.nav_menu;
+            case "tower" -> R.drawable.nav_tower;
+            case "mastery", "encyclopedia", "binder_completion" -> R.drawable.nav_cards;
+            case "battle_history", "summon_history", "wallet_history" -> R.drawable.nav_scroll;
             default -> R.drawable.nav_spark;
         };
         ImageView icon = new ImageView(this);
@@ -692,18 +644,18 @@ public final class MainActivity extends Activity {
     }
 
     private void refreshNav() {
+        String selected = navLabels.containsKey(activeTab) ? activeTab : "more";
         for (Map.Entry<String, TextView> entry : navLabels.entrySet()) {
             TextView label = entry.getValue();
-            boolean active = entry.getKey().equals(activeTab);
+            boolean active = entry.getKey().equals(selected);
             label.setTextColor(active ? GOLD_BRIGHT : MUTED);
-            View parent = (View) label.getParent();
-            if (parent instanceof LinearLayout) {
-                parent.setSelected(active);
-                parent.setBackground(gradient(active ? Color.rgb(74, 56, 48) : PANEL,
-                        active ? Color.rgb(36, 29, 38) : PANEL, active ? GOLD : Color.TRANSPARENT, dp(9)));
-                View icon = ((LinearLayout) parent).getChildAt(0);
-                if (icon instanceof ImageView) ((ImageView) icon).setColorFilter(active ? GOLD_BRIGHT : MUTED);
-            }
+            LinearLayout item = (LinearLayout) label.getParent();
+            item.setSelected(active);
+            item.setBackground(touchSurface(gradient(
+                    active ? Color.rgb(67, 54, 40) : Color.TRANSPARENT,
+                    active ? Color.rgb(35, 33, 27) : Color.TRANSPARENT,
+                    active ? GOLD : Color.TRANSPARENT, dp(10))));
+            ((ImageView) item.getChildAt(0)).setColorFilter(active ? GOLD_BRIGHT : MUTED);
         }
     }
 
@@ -840,23 +792,46 @@ public final class MainActivity extends Activity {
                 || "summon".equals(tab) || "adventure".equals(tab) || "dungeons".equals(tab)
                 || "raids".equals(tab) || "trades".equals(tab)
                 || "chat".equals(tab) || "shop".equals(tab) || "missions".equals(tab)
-                || "progression".equals(tab);
+                || "progression".equals(tab) || "arena".equals(tab);
     }
 
     private void addRealmScene(String mode, String title, String subtitle, int progress, int total) {
-        RealmSceneView scene = new RealmSceneView(this, mode, title, subtitle, progress, total);
-        scene.setMotionEnabled(!reduceMotionEnabled);
-        int availableWidth = content == null ? 0 : content.getWidth();
-        if (availableWidth <= dp(160)) {
-            availableWidth = getResources().getDisplayMetrics().widthPixels
-                    - dp(compactLayout ? 22 : 120);
+        int art = switch (mode) {
+            case "adventure", "raid" -> R.drawable.firstlight_key_art;
+            case "arena" -> R.drawable.firstlight_arena_preview;
+            case "dungeon" -> R.drawable.firstlight_tower_preview;
+            default -> 0;
+        };
+        FrameLayout scene = sceneArtwork(art, 14, LINE, true);
+        LinearLayout headline = new LinearLayout(this);
+        headline.setOrientation(LinearLayout.VERTICAL);
+        headline.setGravity(Gravity.CENTER_VERTICAL);
+        headline.setPadding(dp(15), dp(11), dp(15), dp(11));
+        TextView heading = displayText(title, compactLayout ? 16 : 19, TEXT);
+        heading.setMaxLines(2);
+        headline.addView(heading);
+        if (!subtitle.isEmpty()) {
+            TextView caption = text(subtitle, 10, art == 0 ? MUTED : TEXT, false);
+            caption.setMaxLines(2);
+            headline.addView(caption);
         }
-        int sceneHeight = Math.max(dp(96), Math.min(dp(260),
-                Math.round(availableWidth * 300f / 960f)));
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, sceneHeight);
-        params.bottomMargin = dp(9);
-        content.addView(scene, params);
+        if (total > 0) {
+            LinearLayout track = new LinearLayout(this);
+            track.setGravity(Gravity.CENTER_VERTICAL);
+            ProgressBar progressBar = new RealmMeter(this);
+            progressBar.setMax(total);
+            progressBar.setProgress(Math.max(0, Math.min(total, progress)));
+            progressBar.setProgressTintList(android.content.res.ColorStateList.valueOf(GOLD));
+            progressBar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            track.addView(progressBar, new LinearLayout.LayoutParams(dp(68), dp(4)));
+            TextView count = text(formatNumber(progress) + " / " + formatNumber(total), 8, GOLD_BRIGHT, true);
+            count.setPadding(dp(7), 0, 0, 0);
+            track.addView(count);
+            headline.addView(track);
+        }
+        scene.addView(headline, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL));
+        scene.setMinimumHeight(dp(art == 0 ? 79 : 101));
+        content.addView(scene, rowParams());
     }
 
     private boolean isLiveConfigPage(String tab){
@@ -877,9 +852,9 @@ public final class MainActivity extends Activity {
         activeTab = tab;
         int request = ++activePageRequest;
         refreshNav();
-        String title = tab.toUpperCase().replace("_", " ");
-        if (pageTitle != null) pageTitle.setText(title.equals("HOME") ? "REALM OVERVIEW" : title);
+        if (pageTitle != null) pageTitle.setText("home".equals(tab) ? "CardUniverse" : screenHeading(tab));
         if (content == null) return;
+        if (screenScroll != null) screenScroll.scrollTo(0, 0);
         content.removeAllViews();
         if ("home".equals(tab)) {
             renderHome();
@@ -959,101 +934,54 @@ public final class MainActivity extends Activity {
         });
     }
 
-        private void renderHome() {
+    private void renderHome() {
         JSONObject wallet = me.optJSONObject("wallet");
         JSONObject collection = me.optJSONObject("collection");
         if (wallet == null) wallet = new JSONObject();
         if (collection == null) collection = new JSONObject();
-
-        LinearLayout welcome = new LinearLayout(this);
-        welcome.setOrientation(LinearLayout.VERTICAL);
-        welcome.setPadding(dp(3), dp(1), dp(3), dp(7));
-        TextView season = text("SEASON 01  ·  FIRSTLIGHT AWAKENING", 7, GOLD, true);
-        season.setLetterSpacing(0.17f);
-        welcome.addView(season);
-        TextView greeting = text("WELCOME BACK, " + me.optString("display_name", "COLLECTOR").toUpperCase(java.util.Locale.ROOT),
-                14, TEXT, true);
-        greeting.setMaxLines(1);
-        welcome.addView(greeting);
-        content.addView(welcome);
+        addHomeHero();
 
         if (isGodModeEnabled()) {
-            LinearLayout god = new LinearLayout(this);
-            god.setGravity(Gravity.CENTER_VERTICAL);
-            god.setPadding(dp(11), dp(7), dp(11), dp(7));
-            god.setBackground(gradient(Color.rgb(45, 35, 78), Color.rgb(17, 20, 40),
-                    Color.rgb(143, 116, 255), dp(10)));
-            god.addView(text("✦", 17, Color.rgb(207, 188, 255), true));
-            TextView godLabel = text("MASTER ADMIN · GOD MODE ONLINE", 8,
-                    Color.rgb(220, 205, 255), true);
-            godLabel.setPadding(dp(8), 0, 0, 0);
-            god.addView(godLabel);
-            LinearLayout.LayoutParams godParams = rowParams();
-            godParams.bottomMargin = dp(8);
-            content.addView(god, godParams);
+            LinearLayout status = dataRow("Master Admin", "God Mode online", "");
+            content.addView(status, rowParams());
         }
-
-        addFirstlightScene(FirstlightSceneView.Scene.GATE, "Firstlight Realm", 244);
-
-        LinearLayout primaryActions = new LinearLayout(this);
-        primaryActions.setOrientation(LinearLayout.HORIZONTAL);
-        TextView adventure = button("⚔  ENTER ADVENTURE", true);
-        adventure.setTextSize(11);
-        adventure.setOnClickListener(v -> renderTab("adventure"));
-        primaryActions.addView(adventure, new LinearLayout.LayoutParams(0, dp(48), 1.35f));
-        TextView battle = button("◈  BATTLE ARENA", false);
-        battle.setTextSize(10);
-        battle.setOnClickListener(v -> renderTab("arena"));
-        LinearLayout.LayoutParams battleParams = new LinearLayout.LayoutParams(0, dp(48), 1f);
-        battleParams.leftMargin = dp(7);
-        primaryActions.addView(battle, battleParams);
-        LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(-1, dp(48));
-        actionParams.bottomMargin = dp(12);
-        content.addView(primaryActions, actionParams);
-
         LinearLayout stats = new LinearLayout(this);
-        stats.setOrientation(LinearLayout.HORIZONTAL);
-        stats.addView(lobbyStat("COLLECTOR LV.", formatNumber(me.optLong("collector_level", 1)), CYAN),
-                new LinearLayout.LayoutParams(0, dp(53), 1f));
-        stats.addView(lobbyStat("CARDS", formatNumber(collection.optLong("unique_cards")), GOLD_BRIGHT),
-                new LinearLayout.LayoutParams(0, dp(53), 1f));
-        stats.addView(lobbyStat("GOLD", formatNumber(wallet.optLong("coins")), Color.rgb(255, 207, 108)),
-                new LinearLayout.LayoutParams(0, dp(53), 1f));
-        stats.addView(lobbyStat("GEMS", formatNumber(wallet.optLong("gems")), VIOLET),
-                new LinearLayout.LayoutParams(0, dp(53), 1f));
-        LinearLayout.LayoutParams statsParams = new LinearLayout.LayoutParams(-1, dp(53));
-        statsParams.bottomMargin = dp(13);
-        content.addView(stats, statsParams);
+        addHomeStat(stats, "Gold", wallet.optLong("coins"), "COINS", R.drawable.nav_coin, GOLD_BRIGHT);
+        addHomeStat(stats, "Gems", wallet.optLong("gems"), "GEMS", R.drawable.nav_spark, Color.rgb(192, 170, 242));
+        addHomeStat(stats, "Shards", wallet.optLong("shards"), "SHARDS", R.drawable.nav_shard, GREEN);
+        addHomeStat(stats, "Cards", collection.optLong("unique_cards"), "", R.drawable.nav_cards, CYAN);
+        content.addView(stats, rowParams());
 
         boolean dailyClaimedToday = me.optBoolean("daily_claimed_today", false);
         int dailyAccent = dailyClaimedToday ? Color.rgb(105, 116, 137) : GOLD_BRIGHT;
         LinearLayout dailyReward = new LinearLayout(this);
         dailyReward.setOrientation(LinearLayout.HORIZONTAL);
         dailyReward.setGravity(Gravity.CENTER_VERTICAL);
-        dailyReward.setPadding(dp(13), dp(10), dp(13), dp(10));
+        dailyReward.setPadding(dp(10), dp(9), dp(10), dp(9));
         dailyReward.setBackground(gradient(
-                dailyClaimedToday ? Color.rgb(39, 45, 59) : Color.rgb(66, 51, 29),
-                dailyClaimedToday ? Color.rgb(17, 23, 35) : Color.rgb(24, 20, 15),
-                dailyClaimedToday ? Color.rgb(75, 86, 106) : GOLD, dp(12)));
+                dailyClaimedToday ? PANEL_LIGHT : Color.rgb(47, 40, 27),
+                dailyClaimedToday ? PANEL : Color.rgb(27, 26, 22),
+                dailyClaimedToday ? LINE : Color.rgb(134, 105, 65), dp(12)));
         FrameLayout gift = new FrameLayout(this);
         gift.setBackground(gradient(
                 dailyClaimedToday ? Color.rgb(67, 77, 94) : Color.rgb(112, 80, 35),
                 dailyClaimedToday ? Color.rgb(32, 40, 55) : Color.rgb(45, 31, 18),
                 dailyClaimedToday ? Color.rgb(111, 125, 146) : GOLD_BRIGHT, dp(11)));
-        TextView giftIcon = text("🎁", 24, dailyClaimedToday ? Color.rgb(181, 190, 204) : TEXT, true);
-        giftIcon.setGravity(Gravity.CENTER);
-        gift.addView(giftIcon, new FrameLayout.LayoutParams(-1, -1));
+        ImageView giftIcon = navIcon("progression");
+        giftIcon.setImageResource(R.drawable.nav_rewards);
+        giftIcon.setColorFilter(dailyAccent);
+        gift.addView(giftIcon, new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER));
         dailyReward.addView(gift, new LinearLayout.LayoutParams(dp(48), dp(48)));
         LinearLayout dailyCopy = new LinearLayout(this);
         dailyCopy.setOrientation(LinearLayout.VERTICAL);
         dailyCopy.setPadding(dp(11), 0, 0, 0);
-        dailyCopy.addView(text("DAILY LOGIN REWARD", 8, dailyAccent, true));
+        dailyCopy.addView(text("Daily Login", 11, dailyAccent, true));
         dailyCopy.addView(text(dailyClaimedToday
                 ? "Today's Starter Pack and 20 Gold have been collected."
-                : "Claim your free Starter Pack and 20 Gold.", 8,
+                : "Starter Pack and 20 Gold", 9,
                 dailyClaimedToday ? Color.rgb(147, 158, 177) : MUTED, false));
         dailyReward.addView(dailyCopy, new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView dailyClaim = button(dailyClaimedToday ? "CLAIMED" : "AVAILABLE", !dailyClaimedToday);
+        TextView dailyClaim = button(dailyClaimedToday ? "Claimed" : "Claim", !dailyClaimedToday);
         dailyClaim.setEnabled(!dailyClaimedToday);
         dailyClaim.setTextColor(dailyClaimedToday ? Color.rgb(171, 181, 197) : BG);
         dailyClaim.setBackground(gradient(
@@ -1084,81 +1012,135 @@ public final class MainActivity extends Activity {
 
         addPhase13Link("New Player Journey", "Track your first milestones across the realm.",
                 () -> renderTab("journey"));
-        TextView portalsTitle = text("CHOOSE YOUR NEXT MODE", 8, GOLD, true);
-        portalsTitle.setLetterSpacing(0.13f);
-        content.addView(portalsTitle);
-        addGap(content, 7);
-
-        HorizontalScrollView portalsScroll = new HorizontalScrollView(this);
-        portalsScroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout portals = new LinearLayout(this);
-        portals.setOrientation(LinearLayout.HORIZONTAL);
-        portals.setPadding(dp(1), dp(2), dp(1), dp(8));
-        portalsScroll.addView(portals);
-        addHomePortal(portals, "adventure", "⚔", "ADVENTURE", "Explore the Firstlight frontier", "FIGHT", GOLD_BRIGHT);
-        addHomePortal(portals, "training", "◈", "TRAINING GROUNDS", "Practise without affecting progression", "TRAIN", VIOLET);
-        addHomePortal(portals, "dungeons", "⌘", "DUNGEON", "Descend into the deep vault", "ENTER", VIOLET);
-        addHomePortal(portals, "raids", "♜", "WORLD RAID", "Challenge the realm guardian", "ATTACK", RED);
-        addHomePortal(portals, "summon", "✧", "SUMMON", "Open a rare card seal", "SUMMON", CYAN);
-        addHomePortal(portals, "collection", "▧", "CARD ARCHIVE", "Browse your discovered cards", "OPEN", BLUE);
-        addHomePortal(portals, "binders", "▤", "BINDER VAULT", "Curate your favourite collection", "OPEN", Color.rgb(116, 206, 192));
-        addHomePortal(portals, "tower", "♜", "WEEKLY TOWER", "Twenty floors and rotating challenges", "CLIMB", GOLD_BRIGHT);
-        content.addView(portalsScroll, rowParams());
-        content.addView(featureCard("♜", "Weekly Challenge Tower", "20 floors · weekly modifiers · exclusive rewards", () -> renderTab("tower")), rowParams());
-        content.addView(featureCard("✺", "World Events", "Join the realm-wide weekly challenge", () -> renderTab("world_events")), rowParams());
-
-        LinearLayout extras = new LinearLayout(this);
-        extras.setOrientation(LinearLayout.HORIZONTAL);
-        extras.addView(featureCard("♛", "Ranked", "Season ladder and standings", () -> renderTab("ranked")),
-                new LinearLayout.LayoutParams(0, -2, 1f));
-        LinearLayout.LayoutParams guildParams = new LinearLayout.LayoutParams(0, -2, 1f);
-        guildParams.leftMargin = dp(8);
-        extras.addView(featureCard("♜", "Guild Hall", "Your realm companions", () -> renderTab("guild")), guildParams);
-        content.addView(extras);
-        content.addView(featureCard("♧", "Friends", "Add collectors by username", () -> renderTab("friends")), rowParams());
+        TextView modes = displayText("Explore the realm", 22, TEXT);
+        modes.setPadding(0, dp(9), 0, dp(9));
+        content.addView(modes);
+        LinearLayout destinations = new LinearLayout(this);
+        addHomeDestination(destinations, "tower", "Weekly Tower", "20 floors · Weekly modifiers",
+                R.drawable.firstlight_tower_preview, GOLD_BRIGHT);
+        addHomeDestination(destinations, "training", "Training Grounds", "Practise with AI",
+                R.drawable.firstlight_arena_preview, GREEN);
+        content.addView(destinations, rowParams());
+        LinearLayout events = new LinearLayout(this);
+        addHomeDestination(events, "world_events", "World Events", "Realm-wide objectives", 0, GOLD_BRIGHT);
+        addHomeDestination(events, "guild", "Guild Hall", "Guilds and cooperative play", 0, GREEN);
+        content.addView(events, rowParams());
     }
 
-    private LinearLayout lobbyStat(String label, String value, int accent) {
-        LinearLayout chip = new LinearLayout(this);
-        chip.setOrientation(LinearLayout.VERTICAL);
-        chip.setGravity(Gravity.CENTER);
-        chip.setPadding(dp(5), dp(5), dp(5), dp(5));
-        chip.setBackground(gradient(Color.rgb(22, 31, 51), Color.rgb(10, 17, 30),
-                Color.rgb(Color.red(accent) / 2, Color.green(accent) / 2, Color.blue(accent) / 2),
-                dp(8)));
-        TextView kicker = text(label, 6, accent, true);
-        kicker.setGravity(Gravity.CENTER);
-        chip.addView(kicker);
-        TextView amount = text(value, 12, TEXT, true);
-        amount.setGravity(Gravity.CENTER);
-        chip.addView(amount);
-        return chip;
+    private void addHomeHero() {
+        FrameLayout hero = sceneArtwork(R.drawable.firstlight_key_art, 17, Color.rgb(113, 93, 62), true);
+        LinearLayout copy = new LinearLayout(this);
+        copy.setOrientation(LinearLayout.VERTICAL);
+        copy.setPadding(dp(16), dp(10), dp(10), dp(15));
+        TextView title = displayText("Firstlight Realm", compactLayout ? 29 : 39, TEXT);
+        title.setShadowLayer(dp(4), 0, dp(2), BG);
+        title.setMaxLines(2);
+        copy.addView(title);
+        TextView greeting = text("Welcome back, " + me.optString("display_name", "Collector"), 11, TEXT, true);
+        greeting.setSingleLine(true);
+        greeting.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        greeting.setMaxWidth(dp(250));
+        copy.addView(greeting);
+        LinearLayout actions = new LinearLayout(this);
+        TextView adventure = button("Enter Adventure", true);
+        adventure.setOnClickListener(v -> renderTab("adventure"));
+        actions.addView(adventure, new LinearLayout.LayoutParams(-2, dp(44)));
+        TextView arena = button("Arena", false);
+        arena.setOnClickListener(v -> renderTab("arena"));
+        LinearLayout.LayoutParams arenaSize = new LinearLayout.LayoutParams(-2, dp(44));
+        arenaSize.leftMargin = dp(7);
+        actions.addView(arena, arenaSize);
+        LinearLayout.LayoutParams actionSize = new LinearLayout.LayoutParams(-2, -2);
+        actionSize.topMargin = dp(9);
+        copy.addView(actions, actionSize);
+        hero.addView(copy, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START));
+
+        TextView orbit = button("View Gate", false);
+        orbit.setOnClickListener(v -> showGateScene());
+        FrameLayout.LayoutParams orbitSize = new FrameLayout.LayoutParams(-2, dp(44), Gravity.TOP | Gravity.END);
+        orbitSize.setMargins(dp(9), dp(9), dp(9), dp(9));
+        hero.addView(orbit, orbitSize);
+        Configuration screen = getResources().getConfiguration();
+        int proposedHeight = (screen.screenWidthDp - (compactLayout ? 22 : 106)) * 39 / 100;
+        int visibleHeight = Math.round(screen.screenHeightDp * (compactLayout ? .51f : .56f));
+        int height = Math.max(188, Math.min(264, Math.min(proposedHeight, visibleHeight)));
+        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, dp(height));
+        size.bottomMargin = dp(9);
+        content.addView(hero, size);
     }
 
+    private void showGateScene() {
+        android.app.Dialog dialog = new android.app.Dialog(this);
+        LinearLayout shell = phase11Sheet("", "Firstlight Gate", "", GOLD);
+        FrameLayout world = new FrameLayout(this);
+        world.setBackground(gradient(PANEL, BG, LINE, dp(14)));
+        world.setClipToOutline(true);
+        world.addView(new FirstlightSceneView(this, FirstlightSceneView.Scene.GATE, scene3dEnabled,
+                reduceMotionEnabled, true), new FrameLayout.LayoutParams(-1, -1));
+        shell.addView(world, new LinearLayout.LayoutParams(-1, 0, 1f));
+        addGap(shell, 8);
+        TextView close = button("Close", false);
+        close.setOnClickListener(v -> dialog.dismiss());
+        shell.addView(close, new LinearLayout.LayoutParams(-1, dp(44)));
+        phase11ShowSheet(dialog, shell, 600);
+    }
 
-
-    private void addHomePortal(LinearLayout portals, String tab, String glyph, String label,
-                               String description, String action, int accent) {
+    private void addHomeStat(LinearLayout row, String label, long value, String currency, int resource, int accent) {
         LinearLayout tile = new LinearLayout(this);
+        tile.setGravity(Gravity.CENTER);
         tile.setOrientation(LinearLayout.VERTICAL);
-        tile.setPadding(dp(12), dp(10), dp(12), dp(10));
-        tile.setBackground(gradient(Color.rgb(33, 42, 65), Color.rgb(11, 17, 31), accent, dp(12)));
-        tile.addView(text(glyph, 23, accent, true));
-        TextView title = text(label, 9, TEXT, true);
-        title.setPadding(0, dp(5), 0, dp(2));
-        tile.addView(title);
-        TextView detail = text(description, 7, MUTED, false);
+        tile.setBackground(touchSurface(gradient(PANEL_LIGHT, PANEL, LINE, dp(11))));
+        tile.setContentDescription(label + " " + formatNumber(value));
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(resource);
+        icon.setColorFilter(accent);
+        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        tile.addView(icon, new LinearLayout.LayoutParams(dp(16), dp(16)));
+        TextView count = text(formatNumber(value), 13, TEXT, true);
+        count.setSingleLine(true);
+        tile.addView(count);
+        tile.addView(text(label, 8, MUTED, true));
+        tile.setFocusable(true);
+        tile.setOnClickListener(v -> {
+            if (currency.isEmpty()) {
+                renderTab("collection");
+            } else {
+                walletHistoryCurrency = currency;
+                walletHistoryOffset = 0;
+                renderTab("wallet_history");
+            }
+        });
+        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(0, dp(67), 1f);
+        if (row.getChildCount() > 0) size.leftMargin = dp(6);
+        row.addView(tile, size);
+    }
+
+    private void addHomeDestination(LinearLayout row, String tab, String title, String description, int art, int accent) {
+        FrameLayout tile = sceneArtwork(art, 12, LINE, false);
+        LinearLayout copy = new LinearLayout(this);
+        copy.setOrientation(LinearLayout.VERTICAL);
+        copy.setPadding(dp(11), dp(7), dp(10), dp(10));
+        TextView heading = displayText(title, 16, TEXT);
+        heading.setMaxLines(2);
+        copy.addView(heading);
+        TextView detail = text(description, 9, art == 0 ? MUTED : TEXT, true);
         detail.setMaxLines(2);
-        tile.addView(detail);
-        TextView enter = text("›  " + action, 8, accent, true);
-        enter.setPadding(0, dp(8), 0, 0);
-        tile.addView(enter);
+        copy.addView(detail);
+        tile.addView(copy, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        if (art == 0) {
+            ImageView icon = navIcon(tab);
+            icon.setColorFilter(accent);
+            FrameLayout.LayoutParams position = new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.TOP | Gravity.START);
+            position.setMargins(dp(11), dp(8), 0, 0);
+            tile.addView(icon, position);
+        }
+        tile.setForeground(touchSurface(gradient(Color.TRANSPARENT, Color.TRANSPARENT, Color.TRANSPARENT, dp(12))));
+        tile.setContentDescription(title + " " + description);
         tile.setFocusable(true);
         tile.setOnClickListener(v -> renderTab(tab));
-
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(185), dp(126));
-        params.rightMargin = dp(8);
-        portals.addView(tile, params);
+        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(0, dp(art == 0 ? 93 : 129), 1f);
+        if (row.getChildCount() > 0) size.leftMargin = dp(8);
+        row.addView(tile, size);
     }
 
     private void renderModule(String tab, JSONObject data) {
@@ -2380,7 +2362,7 @@ public final class MainActivity extends Activity {
             content.addView(destinations,rowParams());
         }
         boolean betaTester = isBetaAccount(data);
-        if (betaTester) {
+        if (betaTester && currentMatch == null) {
             LinearLayout betaNotice = sectionPanel();
             betaNotice.setBackground(gradient(Color.rgb(45, 36, 76), Color.rgb(15, 17, 39),
                     VIOLET, dp(12)));
@@ -2435,39 +2417,7 @@ if (isAdminAccount() || data.optBoolean("rankedHidden")) {
         JSONObject active = data.optJSONObject("activeMatch");
         JSONObject queue = data.optJSONObject("queue");
         if (active != null) {
-            boolean opponentIsBot = active.optBoolean("opponentIsBot");
-            if (opponentIsBot) {
-                LinearLayout botNotice = sectionPanel();
-                botNotice.setOrientation(LinearLayout.HORIZONTAL);
-                botNotice.setGravity(Gravity.CENTER_VERTICAL);
-                botNotice.addView(text("◈", 19, CYAN, true));
-                LinearLayout botCopy = new LinearLayout(this);
-                botCopy.setOrientation(LinearLayout.VERTICAL);
-                botCopy.setPadding(dp(9), 0, 0, 0);
-                boolean betaRanked = active.optBoolean("betaRanked");
-                botCopy.addView(text(betaRanked ? "RANKED AI OPPONENT" : "TRAINING AI OPPONENT", 8, CYAN, true));
-                botCopy.addView(text(betaRanked ? "Beta duel · public rating unchanged" : "Practice match · server-controlled opponent", 7, MUTED, false));
-                botNotice.addView(botCopy, new LinearLayout.LayoutParams(0, -2, 1f));
-                content.addView(botNotice, rowParams());
-            }
-            LinearLayout matchHeader = sectionPanel();
-            matchHeader.setOrientation(LinearLayout.HORIZONTAL);
-            matchHeader.setGravity(Gravity.CENTER_VERTICAL);
-            LinearLayout matchTitle = new LinearLayout(this);
-            matchTitle.setOrientation(LinearLayout.VERTICAL);
-            matchTitle.addView(text("LIVE ARENA", 8, GOLD, true));
-            matchTitle.addView(text(active.optString("mode", "CASUAL") + " · TURN "
-                    + active.optInt("current_turn"), 16, TEXT, true));
-            matchHeader.addView(matchTitle, new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            matchHeader.addView(text("⚔  VS  ⚔", 13, GOLD_BRIGHT, true));
-            content.addView(matchHeader, rowParams());
-
-            FrameLayout battleStage = createArenaBattleStage(active);
-            content.addView(battleStage, rowParams());
-
-
-
+            content.addView(createArenaBattleStage(active), rowParams());
             String myMove = active.isNull("myMove")?"":active.optString("myMove", "");
             if (myMove.isEmpty()) {
                 content.addView(createArenaMoveHand(active), rowParams());
@@ -2535,19 +2485,6 @@ if (isAdminAccount() || data.optBoolean("rankedHidden")) {
             waiting.addView(actions);
             content.addView(waiting, rowParams());
         } else {
-            LinearLayout hero = sectionPanel();
-            hero.setOrientation(LinearLayout.HORIZONTAL);
-            hero.setGravity(Gravity.CENTER_VERTICAL);
-            TextView crest = text("⚔", 42, GOLD_BRIGHT, true);
-            hero.addView(crest, new LinearLayout.LayoutParams(dp(74),
-                    ViewGroup.LayoutParams.WRAP_CONTENT));
-            LinearLayout copy = new LinearLayout(this);
-            copy.setOrientation(LinearLayout.VERTICAL);
-            copy.addView(text("ENTER THE ARENA", 15, TEXT, true));
-            copy.addView(text("Choose a duel to enter the battlefield.", 8, MUTED, false));
-            hero.addView(copy, new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            content.addView(hero, rowParams());
             LinearLayout modes=new LinearLayout(this);
             modes.addView(arenaModeTile("CASUAL DUEL","Open matchmaking","⚔",CYAN,()->joinArenaQueue("CASUAL")),new LinearLayout.LayoutParams(0,dp(154),1f));
             if ((betaTester || season != null) && !data.optBoolean("rankedHidden") && !data.optBoolean("rankedBanned")) {
@@ -2574,16 +2511,22 @@ if (isAdminAccount() || data.optBoolean("rankedHidden")) {
         }
     }
 
-    private FrameLayout arenaModeTile(String title,String description,String glyph,int accent,Runnable enter){
-        FrameLayout tile=new FrameLayout(this);tile.setClipToOutline(true);
-        tile.setBackground(gradient(Color.rgb(36,43,62),Color.rgb(10,16,29),accent,dp(13)));
-        tile.addView(new ArenaTableView(this,!reduceMotionEnabled),new FrameLayout.LayoutParams(-1,-1));
-        LinearLayout face=new LinearLayout(this);face.setOrientation(LinearLayout.VERTICAL);face.setGravity(Gravity.CENTER);face.setPadding(dp(5),dp(8),dp(5),dp(8));
-        TextView icon=text(glyph,35,accent,true);icon.setGravity(Gravity.CENTER);face.addView(icon,new LinearLayout.LayoutParams(-1,dp(52)));
-        TextView name=text(title,14,TEXT,true);name.setGravity(Gravity.CENTER);face.addView(name);
-        TextView hint=text(description,9,MUTED,false);hint.setGravity(Gravity.CENTER);hint.setMaxLines(2);face.addView(hint);
-        TextView enterLabel=text("ENTER ARENA  ›",9,accent,true);enterLabel.setGravity(Gravity.CENTER);face.addView(enterLabel);
-        tile.addView(face,new FrameLayout.LayoutParams(-1,-1));tile.setContentDescription(title+" "+description);tile.setFocusable(true);tile.setOnClickListener(v->enter.run());return tile;
+    private FrameLayout arenaModeTile(String title, String description, String glyph, int accent, Runnable enter) {
+        FrameLayout tile = sceneArtwork(R.drawable.firstlight_arena_preview, 13, LINE, false);
+        LinearLayout copy = new LinearLayout(this);
+        copy.setOrientation(LinearLayout.VERTICAL);
+        copy.setPadding(dp(12), dp(6), dp(12), dp(11));
+        copy.addView(text(glyph, 18, accent, true));
+        copy.addView(displayText(title, 16, TEXT));
+        TextView detail = text(description, 10, TEXT, false);
+        detail.setMaxLines(2);
+        copy.addView(detail);
+        tile.addView(copy, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        tile.setForeground(touchSurface(gradient(Color.TRANSPARENT, Color.TRANSPARENT, Color.TRANSPARENT, dp(13))));
+        tile.setContentDescription(title + " " + description);
+        tile.setFocusable(true);
+        tile.setOnClickListener(v -> enter.run());
+        return tile;
     }
 
     private final class ArenaCardFace {
@@ -2594,17 +2537,12 @@ if (isAdminAccount() || data.optBoolean("rankedHidden")) {
         final TextView meta;
         final int accent;
 
-        ArenaCardFace(String role, int accent) {
+        ArenaCardFace(int accent) {
             this.accent = accent;
             root = new LinearLayout(MainActivity.this);
             root.setOrientation(LinearLayout.VERTICAL);
             root.setPadding(dp(7), dp(7), dp(7), dp(7));
             root.setBackground(gradient(PANEL_LIGHT, PANEL, accent, dp(11)));
-
-            TextView roleLabel = text(role, 7, accent, true);
-            roleLabel.setGravity(Gravity.CENTER);
-            roleLabel.setPadding(0, 0, 0, dp(4));
-            root.addView(roleLabel);
 
             FrameLayout portrait = new FrameLayout(MainActivity.this);
             portrait.setBackground(gradient(Color.rgb(27, 43, 39),
@@ -2618,11 +2556,12 @@ if (isAdminAccount() || data.optBoolean("rankedHidden")) {
             FrameLayout.LayoutParams artworkParams = new FrameLayout.LayoutParams(-1, -1);
             artworkParams.setMargins(dp(4), dp(2), dp(4), dp(2));
             portrait.addView(artwork, artworkParams);
-            root.addView(portrait, new LinearLayout.LayoutParams(-1, dp(116)));
+            root.addView(portrait, new LinearLayout.LayoutParams(-1, dp(82)));
 
             title = text("NO ACTIVE CARD", 9, TEXT, true);
             title.setGravity(Gravity.CENTER);
-            title.setMaxLines(1);
+            title.setSingleLine(true);
+            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
             title.setPadding(0, dp(4), 0, 0);
             root.addView(title);
 
@@ -2658,80 +2597,182 @@ if (isAdminAccount() || data.optBoolean("rankedHidden")) {
     }
 
 
-    private LinearLayout createArenaLifeStrip(String role,String name,long hp,long maxHp,int accent){
-        LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(dp(10),dp(7),dp(10),dp(7));
-        box.setBackground(gradient(Color.argb(226,10,20,34),Color.argb(236,6,12,24),accent,dp(10)));
-        LinearLayout line=new LinearLayout(this);line.setGravity(Gravity.CENTER_VERTICAL);line.addView(text(role,7,accent,true),new LinearLayout.LayoutParams(0,-2,1f));line.addView(text(name,9,TEXT,true));box.addView(line);
-        LinearLayout hpLine=new LinearLayout(this);hpLine.setGravity(Gravity.CENTER_VERTICAL);hpLine.addView(text("LIFE",6,MUTED,true),new LinearLayout.LayoutParams(0,-2,1f));
-        hpLine.addView(text(formatNumber(hp)+(maxHp>0?" / "+formatNumber(maxHp):"")+" HP",8,accent,true));box.addView(hpLine);
-        if(maxHp>0){ProgressBar bar=new RealmMeter(this);bar.setMax(100);bar.setProgress((int)Math.max(0,Math.min(100,Math.round(hp*100d/maxHp))));bar.setProgressTintList(android.content.res.ColorStateList.valueOf(accent));
-            LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-1,dp(5));bp.topMargin=dp(4);box.addView(bar,bp);}return box;
+    private LinearLayout createArenaLifeStrip(String name, long hp, long maxHp, int accent) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(9), dp(7), dp(9), dp(7));
+        box.setBackground(gradient(0xee18272c, 0xf20a1419, LINE, dp(10)));
+        LinearLayout label = new LinearLayout(this);
+        label.setGravity(Gravity.CENTER_VERTICAL);
+        TextView player = text(name, 11, TEXT, true);
+        player.setSingleLine(true);
+        player.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        label.addView(player, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView value = text(formatNumber(hp) + "/" + formatNumber(maxHp) + " HP", 9, accent, true);
+        value.setPadding(dp(3), 0, 0, 0);
+        label.addView(value);
+        box.addView(label);
+        ProgressBar bar = new RealmMeter(this);
+        bar.setMax(100);
+        bar.setProgress((int) Math.max(0, Math.min(100, Math.round(hp * 100d / maxHp))));
+        bar.setProgressTintList(android.content.res.ColorStateList.valueOf(accent));
+        bar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams trackSize = new LinearLayout.LayoutParams(-1, dp(5));
+        trackSize.topMargin = dp(5);
+        box.addView(bar, trackSize);
+        return box;
     }
-    private HorizontalScrollView createArenaCardRow(JSONObject match,boolean playerSide,int accent){
-        ArrayList<JSONObject> deck=new ArrayList<>();String[] keys=playerSide?new String[]{"myCards","my_cards","myFormation","my_formation","playerCards"}:new String[]{"opponentCards","opponent_cards","opponentFormation","opponent_formation","enemyCards"};
-        for(String key:keys){JSONArray arr=match.optJSONArray(key);if(arr==null||arr.length()==0)continue;for(int i=0;i<arr.length();i++){JSONObject x=arr.optJSONObject(i);if(x!=null){JSONObject nested=x.optJSONObject("card");deck.add(nested==null?x:nested);}}break;}
-        if(deck.isEmpty()){JSONObject single=firstArenaMatchCard(match,playerSide);if(single!=null)deck.add(single);}
-        if(playerSide)arenaLeaderCard=deck.isEmpty()?null:deck.get(0);else arenaOpponentCard=deck.isEmpty()?null:deck.get(0);
-        HorizontalScrollView scroll=new HorizontalScrollView(this);scroll.setHorizontalScrollBarEnabled(false);scroll.setFillViewport(true);scroll.setClipToPadding(false);scroll.setPadding(dp(3),dp(3),dp(3),dp(3));
-        LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);row.setGravity(Gravity.CENTER);row.setPadding(dp(2),0,dp(2),0);scroll.addView(row,new HorizontalScrollView.LayoutParams(-2,-2));scroll.setTag(row);
-        if(deck.isEmpty()){ArenaCardFace face=new ArenaCardFace(playerSide?"YOUR FIELD":"RIVAL FIELD",accent);face.bind(null,playerSide?"NO ACTIVE CARD":"HIDDEN LOADOUT",playerSide?"Set a deck in Formation":"No card shared");row.addView(face.root,new LinearLayout.LayoutParams(dp(126),dp(163)));}
-        else for(int i=0;i<deck.size();i++){ArenaCardFace face=new ArenaCardFace((playerSide?"YOUR CARD ":"RIVAL CARD ")+(i+1),accent);face.bind(deck.get(i),"CARD NOT FOUND","Card data unavailable");LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(dp(126),dp(163));p.setMargins(dp(4),0,dp(4),0);row.addView(face.root,p);}
+
+    private HorizontalScrollView createArenaCardRow(JSONObject match, boolean playerSide, int accent) {
+        ArrayList<JSONObject> deck = new ArrayList<>();
+        String[] keys = playerSide ? new String[]{"myCards", "my_cards", "myFormation", "my_formation", "playerCards"}
+                : new String[]{"opponentCards", "opponent_cards", "opponentFormation", "opponent_formation", "enemyCards"};
+        for (String key : keys) {
+            JSONArray cards = match.optJSONArray(key);
+            if (cards == null || cards.length() == 0) continue;
+            for (int i = 0; i < cards.length(); i++) {
+                JSONObject item = cards.optJSONObject(i);
+                if (item != null) {
+                    JSONObject nested = item.optJSONObject("card");
+                    deck.add(nested == null ? item : nested);
+                }
+            }
+            break;
+        }
+        if (deck.isEmpty()) {
+            JSONObject first = firstArenaMatchCard(match, playerSide);
+            if (first != null) deck.add(first);
+        }
+        JSONObject lead = deck.isEmpty() ? null : deck.get(0);
+        if (playerSide) arenaLeaderCard = lead;
+        else arenaOpponentCard = lead;
+
+        HorizontalScrollView scroll = new HorizontalScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setHorizontalScrollBarEnabled(deck.size() > 2);
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(3), 0, dp(3), 0);
+        scroll.addView(row, new HorizontalScrollView.LayoutParams(-2, -1));
+        scroll.setTag(row);
+        if (deck.isEmpty()) {
+            ArenaCardFace card = new ArenaCardFace(accent);
+            card.bind(null, playerSide ? "Your formation" : "Rival formation",
+                    playerSide ? "Set a deck in Team" : "Unavailable");
+            row.addView(card.root, new LinearLayout.LayoutParams(dp(91), dp(124)));
+        } else {
+            for (JSONObject entry : deck) {
+                ArenaCardFace card = new ArenaCardFace(accent);
+                card.bind(entry, "", "");
+                LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(dp(91), dp(124));
+                size.setMargins(0, 0, dp(4), 0);
+                row.addView(card.root, size);
+            }
+        }
         return scroll;
     }
-    private FrameLayout createArenaZoneMarker(String label,String glyph,int accent){
-        FrameLayout zone=new FrameLayout(this);zone.setBackground(gradient(Color.rgb(20,31,50),Color.rgb(8,14,27),accent,dp(8)));
-        TextView rune=text(glyph,22,accent,true);rune.setGravity(Gravity.CENTER);zone.addView(rune,new FrameLayout.LayoutParams(-1,-1));
-        TextView caption=text(label,6,TEXT,true);caption.setGravity(Gravity.CENTER);caption.setPadding(dp(2),dp(4),dp(2),dp(4));caption.setBackgroundColor(Color.argb(190,5,10,20));
-        zone.addView(caption,new FrameLayout.LayoutParams(-1,dp(22),Gravity.BOTTOM));return zone;
-    }
-    private FrameLayout createArenaBattleStage(JSONObject active){
-        FrameLayout stage=new FrameLayout(this);stage.setClipChildren(false);stage.setClipToPadding(false);
-        stage.setBackground(gradient(Color.rgb(18,30,47),Color.rgb(5,9,19),GOLD,dp(16)));
-        View terrain = new FirstlightSceneView(this, FirstlightSceneView.Scene.ARENA,
-                scene3dEnabled, reduceMotionEnabled, false);
-        stage.addView(terrain, new FrameLayout.LayoutParams(-1, -1));
-        LinearLayout table=new LinearLayout(this);table.setOrientation(LinearLayout.VERTICAL);table.setPadding(dp(9),dp(9),dp(9),dp(9));
-        table.setBackground(gradient(Color.argb(22,8,15,28),Color.argb(32,5,10,22),Color.rgb(78,100,132),dp(14)));
-        table.addView(createArenaLifeStrip("RIVAL SIDE",active.optString("opponentName","Opponent"),active.optLong("opponentHp"),active.optLong("opponentMaxHp"),RED));
-        LinearLayout rival=new LinearLayout(this);rival.setGravity(Gravity.CENTER_VERTICAL);rival.setPadding(dp(3),dp(3),dp(3),dp(3));
-        rival.setBackground(gradient(Color.argb(40,31,27,42),Color.argb(65,9,16,30),Color.argb(100,125,74,91),dp(11)));
-        rival.addView(createArenaZoneMarker("DISCARD","▤",RED),new LinearLayout.LayoutParams(dp(38),dp(58)));
-        HorizontalScrollView rivalCards=createArenaCardRow(active,false,RED);LinearLayout.LayoutParams rcp=new LinearLayout.LayoutParams(0,dp(168),1f);rcp.setMargins(dp(4),0,dp(4),0);rival.addView(rivalCards,rcp);
-        rival.addView(createArenaZoneMarker("DECK","▥",RED),new LinearLayout.LayoutParams(dp(38),dp(58)));
-        LinearLayout.LayoutParams rfp=new LinearLayout.LayoutParams(-1,dp(176));rfp.topMargin=dp(3);table.addView(rival,rfp);
-        LinearLayout versus=new LinearLayout(this);versus.setGravity(Gravity.CENTER);versus.setPadding(dp(5),dp(5),dp(5),dp(5));
-        View left=new View(this);left.setBackgroundColor(Color.argb(170,178,147,101));versus.addView(left,new LinearLayout.LayoutParams(0,dp(1),1f));
-        versus.addView(text("  ⚔  VS  ⚔  ",9,GOLD_BRIGHT,true));View right=new View(this);right.setBackgroundColor(Color.argb(170,178,147,101));versus.addView(right,new LinearLayout.LayoutParams(0,dp(1),1f));
-        table.addView(versus,new LinearLayout.LayoutParams(-1,dp(32)));
-        table.addView(createArenaLifeStrip("YOUR SIDE",me==null?"YOU":me.optString("display_name","YOU"),active.optLong("myHp"),active.optLong("myMaxHp"),GREEN));
-        LinearLayout ours=new LinearLayout(this);ours.setGravity(Gravity.CENTER_VERTICAL);ours.setPadding(dp(3),dp(3),dp(3),dp(3));
-        ours.setBackground(gradient(Color.argb(40,22,42,43),Color.argb(65,8,18,27),Color.argb(100,71,132,118),dp(11)));
-        ours.addView(createArenaZoneMarker("DECK","▥",GREEN),new LinearLayout.LayoutParams(dp(38),dp(58)));
-        HorizontalScrollView ourCards=createArenaCardRow(active,true,GREEN);LinearLayout.LayoutParams ocp=new LinearLayout.LayoutParams(0,dp(168),1f);ocp.setMargins(dp(4),0,dp(4),0);ours.addView(ourCards,ocp);
-        ours.addView(createArenaZoneMarker("DISCARD","▤",GREEN),new LinearLayout.LayoutParams(dp(38),dp(58)));
-        LinearLayout.LayoutParams ofp=new LinearLayout.LayoutParams(-1,dp(176));ofp.topMargin=dp(5);table.addView(ours,ofp);
-        TextView footer=text("FIRSTLIGHT BATTLEFIELD  ·  TURN "+active.optInt("current_turn"),7,GOLD_BRIGHT,true);footer.setGravity(Gravity.CENTER);footer.setPadding(0,dp(7),0,0);table.addView(footer);
-        stage.addView(table,new FrameLayout.LayoutParams(-1,-2));stage.setMinimumHeight(dp(470));
-        if(arenaLeaderCard==null){api.get("/api/formation",result->ui.post(()->{if(!result.ok()||stage.getParent()==null)return;JSONObject card=firstFormationCard(result.data);if(card==null)return;arenaLeaderCard=card;
-            Object tag=ourCards.getTag();if(tag instanceof LinearLayout){LinearLayout row=(LinearLayout)tag;row.removeAllViews();ArenaCardFace face=new ArenaCardFace("YOUR CARD 1",GREEN);face.bind(card,"NO ACTIVE CARD","Set a deck in Formation");row.addView(face.root,new LinearLayout.LayoutParams(dp(126),dp(163)));}}));}
+
+    private FrameLayout createArenaBattleStage(JSONObject active) {
+        FrameLayout stage = new FrameLayout(this);
+        stage.setBackground(gradient(PANEL_LIGHT, BG, LINE, dp(15)));
+        stage.setClipToOutline(true);
+        stage.addView(new FirstlightSceneView(this, FirstlightSceneView.Scene.ARENA,
+                scene3dEnabled, reduceMotionEnabled, false), new FrameLayout.LayoutParams(-1, -1));
+        View shade = new View(this);
+        shade.setBackground(gradient(0xa10a1519, 0x710a1519, Color.TRANSPARENT, 0));
+        stage.addView(shade, new FrameLayout.LayoutParams(-1, -1));
+
+        LinearLayout table = new LinearLayout(this);
+        table.setOrientation(LinearLayout.VERTICAL);
+        table.setPadding(dp(10), dp(8), dp(10), dp(9));
+        LinearLayout status = new LinearLayout(this);
+        status.setGravity(Gravity.CENTER_VERTICAL);
+        String mode = active.optBoolean("betaRanked") ? "Ranked · AI" : humanize(active.optString("mode", "CASUAL"));
+        String rivalName = active.optString("opponentName", "Opponent")
+                + (active.optBoolean("opponentIsBot") && !active.optBoolean("betaRanked") ? " · AI" : "");
+        status.addView(text(mode, 10, GOLD_BRIGHT, true), new LinearLayout.LayoutParams(0, -2, 1f));
+        status.addView(text("TURN " + active.optInt("current_turn", 1), 10, TEXT, true));
+        table.addView(status);
+        addGap(table, 6);
+
+        LinearLayout sides = new LinearLayout(this);
+        LinearLayout player = new LinearLayout(this);
+        player.setOrientation(LinearLayout.VERTICAL);
+        String playerName = me == null ? "You" : me.optString("display_name", "You");
+        player.addView(createArenaLifeStrip(playerName, active.optLong("myHp"),
+                Math.max(1, active.optLong("myMaxHp", 100)), GREEN));
+        HorizontalScrollView ourCards = createArenaCardRow(active, true, GREEN);
+        player.addView(ourCards, new LinearLayout.LayoutParams(-1, dp(135)));
+        sides.addView(player, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        LinearLayout rival = new LinearLayout(this);
+        rival.setOrientation(LinearLayout.VERTICAL);
+        rival.addView(createArenaLifeStrip(rivalName, active.optLong("opponentHp"),
+                Math.max(1, active.optLong("opponentMaxHp", 100)), RED));
+        rival.addView(createArenaCardRow(active, false, RED), new LinearLayout.LayoutParams(-1, dp(135)));
+        LinearLayout.LayoutParams rivalSize = new LinearLayout.LayoutParams(0, -2, 1f);
+        rivalSize.leftMargin = dp(8);
+        sides.addView(rival, rivalSize);
+        table.addView(sides);
+        stage.addView(table, new FrameLayout.LayoutParams(-1, -2));
+
+        if (arenaLeaderCard == null) {
+            api.get("/api/formation", result -> ui.post(() -> {
+                if (!result.ok() || stage.getParent() == null || !(ourCards.getTag() instanceof LinearLayout)) return;
+                JSONObject card = firstFormationCard(result.data);
+                if (card == null) return;
+                arenaLeaderCard = card;
+                LinearLayout row = (LinearLayout) ourCards.getTag();
+                row.removeAllViews();
+                ArenaCardFace face = new ArenaCardFace(GREEN);
+                face.bind(card, "", "");
+                row.addView(face.root, new LinearLayout.LayoutParams(dp(91), dp(124)));
+            }));
+        }
         return stage;
     }
-    private LinearLayout createArenaMoveHand(JSONObject active){
-        LinearLayout holder=new LinearLayout(this);holder.setOrientation(LinearLayout.VERTICAL);holder.setPadding(dp(2),dp(2),dp(2),dp(2));
-        LinearLayout heading=new LinearLayout(this);heading.setGravity(Gravity.CENTER_VERTICAL);heading.addView(text("TACTIC HAND",8,GOLD_BRIGHT,true),new LinearLayout.LayoutParams(0,-2,1f));heading.addView(text("CHOOSE ONE ACTION",7,MUTED,true));holder.addView(heading);
-        LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);row.setPadding(dp(2),dp(7),dp(2),dp(4));
-        String[][] choices={{"STRIKE","⚔","Deal damage to the rival","BATTLE"},{"GUARD","◈","Reduce incoming damage","DEFENCE"},{"FOCUS","✦","Charge your next action","ENERGY"}};
-        int[] accents={GOLD_BRIGHT,GREEN,Color.rgb(133,174,255)};
-        for(int i=0;i<choices.length;i++){String[] c=choices[i];int tint=accents[i];FrameLayout card=new FrameLayout(this);card.setPadding(dp(9),dp(8),dp(9),dp(8));card.setBackground(gradient(Color.rgb(35,43,67),Color.rgb(10,17,34),tint,dp(12)));card.setElevation(dp(4));
-            LinearLayout face=new LinearLayout(this);face.setOrientation(LinearLayout.VERTICAL);face.setGravity(Gravity.CENTER_HORIZONTAL);
-            TextView category=text(c[3],6,tint,true);category.setGravity(Gravity.CENTER);face.addView(category);TextView glyph=text(c[1],31,tint,true);glyph.setGravity(Gravity.CENTER);glyph.setShadowLayer(dp(12),0,0,tint);LinearLayout.LayoutParams gp=new LinearLayout.LayoutParams(-1,dp(54));gp.topMargin=dp(4);face.addView(glyph,gp);
-            TextView label=text(c[0],11,TEXT,true);label.setGravity(Gravity.CENTER);face.addView(label);TextView desc=text(c[2],7,MUTED,false);desc.setGravity(Gravity.CENTER);desc.setMaxLines(2);desc.setPadding(0,dp(3),0,dp(4));face.addView(desc);
-            TextView play=text("PLAY ACTION  ›",6,tint,true);play.setGravity(Gravity.CENTER);play.setPadding(0,dp(5),0,0);face.addView(play);card.addView(face,new FrameLayout.LayoutParams(-1,-1));
-            card.setClickable(true);card.setFocusable(true);card.setOnClickListener(v->{card.animate().scaleX(.96f).scaleY(.96f).setDuration(75).withEndAction(()->card.animate().scaleX(1f).scaleY(1f).setDuration(140).start()).start();
-                confirmAction("Play "+c[0]+"?","Your selected action is locked for this turn once submitted.",()->submitArenaMove(active.optString("match_id"),c[0],active.optInt("current_turn")));});
-            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(139),1f);p.setMargins(dp(3),0,dp(3),0);row.addView(card,p);}
-        holder.addView(row,new LinearLayout.LayoutParams(-1,-2));return holder;
+
+    private LinearLayout createArenaMoveHand(JSONObject active) {
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.VERTICAL);
+        TextView title = displayText("Choose your move", 16, TEXT);
+        title.setPadding(0, dp(4), 0, dp(6));
+        actions.addView(title);
+        LinearLayout bar = new LinearLayout(this);
+        addArenaMove(bar, active, "Strike", "Deal damage", R.drawable.nav_swords, GOLD);
+        addArenaMove(bar, active, "Guard", "Reduce damage", R.drawable.nav_team, GREEN);
+        addArenaMove(bar, active, "Focus", "Build charge", R.drawable.nav_spark, Color.rgb(161, 190, 244));
+        actions.addView(bar, new LinearLayout.LayoutParams(-1, dp(69)));
+        return actions;
     }
+
+    private void addArenaMove(LinearLayout bar, JSONObject match, String title, String detail, int art, int accent) {
+        LinearLayout tile = new LinearLayout(this);
+        tile.setGravity(Gravity.CENTER);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setPadding(dp(3), dp(4), dp(3), dp(4));
+        tile.setBackground(touchSurface(gradient(PANEL_LIGHT, PANEL, accent, dp(11))));
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(art);
+        icon.setColorFilter(accent);
+        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        tile.addView(icon, new LinearLayout.LayoutParams(dp(19), dp(19)));
+        tile.addView(text(title, 12, TEXT, true));
+        TextView hint = text(detail, 8, MUTED, false);
+        hint.setGravity(Gravity.CENTER);
+        hint.setMaxLines(2);
+        tile.addView(hint);
+        tile.setFocusable(true);
+        tile.setContentDescription(title + " · " + detail);
+        tile.setOnClickListener(v -> confirmAction("Play " + title + "?",
+                "Your selected action is locked for this turn once submitted.",
+                () -> submitArenaMove(match.optString("match_id"),
+                        title.toUpperCase(java.util.Locale.ROOT), match.optInt("current_turn"))));
+        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(0, -1, 1f);
+        if (bar.getChildCount() > 0) size.leftMargin = dp(7);
+        bar.addView(tile, size);
+    }
+
     private JSONObject firstArenaMatchCard(JSONObject match, boolean playerSide) {
         if (match == null) return null;
         String[] objectKeys = playerSide
@@ -4549,11 +4590,10 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
         tile.setOrientation(LinearLayout.VERTICAL);
         tile.setPadding(dp(4), dp(4), dp(4), dp(6));
         GradientDrawable frame = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{accent, Color.rgb(23, 29, 45), accent, Color.rgb(8, 12, 23)});
-        frame.setCornerRadius(dp(10));
+                new int[]{PANEL_LIGHT, Color.rgb(17, 26, 32), Color.rgb(24, 35, 40)});
+        frame.setCornerRadius(dp(11));
         frame.setStroke(dp(1), accent);
-        tile.setBackground(new android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(Color.argb(48,255,255,255)), frame, null));
+        tile.setBackground(touchSurface(frame));
         tile.setElevation(dp(2));
 
         // Use the measured grid width, not the display width, to keep 2:3 artwork on every device.
@@ -4588,17 +4628,21 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
         plaque.setOrientation(LinearLayout.VERTICAL);
         plaque.setGravity(Gravity.CENTER_HORIZONTAL);
         plaque.setPadding(dp(3),dp(5),dp(3),dp(4));
-        plaque.setBackground(gradient(Color.rgb(22,29,46),Color.rgb(8,13,25),accent,dp(6)));
+        plaque.setBackground(gradient(PANEL_LIGHT, PANEL, LINE, dp(7)));
         TextView name=text(card.optString("name","Unknown Card"),11,TEXT,true);
         name.setGravity(Gravity.CENTER);name.setMaxLines(2);name.setMinLines(2);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);plaque.addView(name);
         TextView meta=text(rarity+"  ·  "+element,8,accent,true);
         meta.setGravity(Gravity.CENTER);meta.setMaxLines(2);meta.setMinLines(2);plaque.addView(meta);
-        TextView stats=text((power>0?"✦ "+formatNumber(power)+"  ·  ":"")+(copies>0?"×"+copies:"LOCKED"),8,GOLD_BRIGHT,true);
+        String statsLabel = copies > 0 ? formatNumber(copies) + (copies == 1 ? " copy" : " copies") : "Locked";
+        if (power > 0) statsLabel = formatNumber(power) + " PWR · " + statsLabel;
+        TextView stats = text(statsLabel, 8, GOLD_BRIGHT, true);
         stats.setGravity(Gravity.CENTER);plaque.addView(stats);
         LinearLayout.LayoutParams plaqueParams=new LinearLayout.LayoutParams(-1,-2);
         plaqueParams.topMargin=dp(3);tile.addView(plaque,plaqueParams);
-        tile.setOnClickListener(v->showCardDetails(card));
+        tile.setFocusable(true);
+        tile.setContentDescription(card.optString("name", "Unknown Card") + ", " + rarity + ", " + element + ", " + statsLabel);
+        tile.setOnClickListener(v -> showCardDetails(card));
         return tile;
     }
 
@@ -5936,9 +5980,15 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
     private LinearLayout phase11Sheet(String eyebrow,String title,String description,int accent){
         LinearLayout shell=new LinearLayout(this);shell.setOrientation(LinearLayout.VERTICAL);
         shell.setPadding(dp(16),dp(16),dp(16),dp(14));
-        shell.setBackground(gradient(Color.rgb(27,36,57),Color.rgb(9,15,28),accent,dp(19)));
-        TextView label=text(eyebrow,9,accent,true);label.setLetterSpacing(.12f);shell.addView(label);
-        TextView name=text(title,21,TEXT,true);name.setPadding(0,dp(3),0,dp(3));shell.addView(name);
+        shell.setBackground(gradient(PANEL_LIGHT, BG, accent, dp(17)));
+        if (!eyebrow.isEmpty()) {
+            TextView label = text(eyebrow, 9, accent, true);
+            label.setLetterSpacing(.10f);
+            shell.addView(label);
+        }
+        TextView name = displayText(title, 22, TEXT);
+        name.setPadding(0, dp(3), 0, dp(3));
+        shell.addView(name);
         if(!description.isEmpty()){TextView desc=text(description,11,MUTED,false);desc.setLineSpacing(dp(2),1f);shell.addView(desc);}
         addGap(shell,12);return shell;
     }
@@ -7810,7 +7860,7 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
             if (result.ok()) {
                 acceptMe(result.data);
                 if (accountLabel != null) accountLabel.setText(me.optString("display_name", "Collector"));
-                if (currencyLabel != null) currencyLabel.setText("LV " + formatNumber(me.optLong("collector_level", 1)) + "  ·  PROFILE");
+                if (currencyLabel != null) currencyLabel.setText("LEVEL " + formatNumber(me.optLong("collector_level", 1)));
             }
             if (after != null) after.run();
         }));
@@ -7843,7 +7893,7 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
             }
             acceptMe(result.data);
             if (accountLabel != null) accountLabel.setText(me.optString("display_name", "Collector"));
-            if (currencyLabel != null) currencyLabel.setText("LV " + formatNumber(me.optLong("collector_level", 1)) + "  ·  PROFILE");
+            if (currencyLabel != null) currencyLabel.setText("LEVEL " + formatNumber(me.optLong("collector_level", 1)));
             api.get("/api/progression", progressResult -> ui.post(() -> {
                 if (progressResult.ok()) progression = progressResult.data;
                 syncingAccount = false;
@@ -9355,6 +9405,8 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
             case "missions": return "Missions & Challenges";
             case "shop": return "Realm Marketplace";
             case "inbox": return "Realm Inbox";
+            case "friends": return "Friends";
+            case "chat": return "Realm Chat";
             case "guild": return "Guild Headquarters";
             case "settings": return "Player Settings";
             default: return "Realm";
@@ -9409,58 +9461,33 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
         return card;
     }
 
-    private LinearLayout featureCard(String icon, String title, String description, Runnable action) {
-        LinearLayout card = sectionPanel();
-        card.setMinimumHeight(dp(104));
-        card.addView(text(icon, 21, CYAN, true));
-        addGap(card, 2);
-        card.addView(text(title, 11, TEXT, true));
-        TextView detail = text(description, 8, MUTED, false);
-        detail.setMaxLines(2);
-        card.addView(detail);
-        card.setClickable(true);
-        card.setFocusable(true);
-        card.setOnClickListener(v -> {
-            if (sfxEnabled && gameAudio != null) gameAudio.playClick();
-            action.run();
-        });
-        return card;
-    }
-
     private LinearLayout dataRow(String title, String subtitle, String trailing) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(10), dp(8), dp(10), dp(8));
-        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{Color.rgb(24, 34, 53), Color.rgb(16, 24, 40)});
-        bg.setCornerRadius(dp(10));
-        bg.setStroke(dp(1), Color.rgb(43, 57, 79));
-        row.setBackground(bg);
+        row.setPadding(dp(11), dp(8), dp(11), dp(8));
+        row.setBackground(gradient(PANEL_LIGHT, PANEL, LINE, dp(11)));
         LinearLayout copy = new LinearLayout(this);
         copy.setOrientation(LinearLayout.VERTICAL);
         copy.setPadding(0, 0, dp(8), 0);
-        TextView name = text(title, 10, TEXT, true);
+        TextView name = text(title, 12, TEXT, true);
         name.setMaxLines(2);
         copy.addView(name);
-        TextView details = text(subtitle, 8, MUTED, false);
+        TextView details = text(subtitle, 10, MUTED, false);
         details.setMaxLines(3);
         details.setLineSpacing(dp(1), 1.02f);
         copy.addView(details);
         row.addView(copy, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         if (trailing != null && !trailing.isEmpty()) {
-            TextView badge = text(trailing, 7, GOLD_BRIGHT, true);
+            TextView badge = text(trailing, 8, GOLD_BRIGHT, true);
             badge.setGravity(Gravity.CENTER);
             badge.setMaxWidth(dp(118));
             badge.setPadding(dp(8), dp(6), dp(8), dp(6));
-            GradientDrawable chip = new GradientDrawable();
-            chip.setColor(Color.rgb(42, 39, 52));
-            chip.setCornerRadius(dp(7));
-            chip.setStroke(dp(1), Color.rgb(94, 78, 65));
-            badge.setBackground(chip);
+            badge.setBackground(gradient(Color.rgb(53, 45, 33), Color.rgb(34, 34, 30),
+                    Color.rgb(106, 86, 56), dp(7)));
             row.addView(badge);
         }
-        row.setMinimumHeight(dp(48));
+        row.setMinimumHeight(dp(52));
         row.setTag(title);
         return row;
     }
@@ -9475,11 +9502,7 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(13), dp(11), dp(13), dp(11));
-        GradientDrawable surface = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{Color.rgb(31, 41, 61), Color.rgb(15, 22, 37)});
-        surface.setCornerRadius(dp(13));
-        surface.setStroke(dp(1), Color.rgb(68, 74, 101));
-        panel.setBackground(surface);
+        panel.setBackground(gradient(PANEL_LIGHT, PANEL, LINE, dp(13)));
         panel.setClipToPadding(false);
         return panel;
     }
@@ -9503,7 +9526,10 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
         edit.setHintTextColor(MUTED);
         edit.setHint(hint);
         edit.setPadding(dp(12), 0, dp(12), 0);
-        edit.setBackground(gradient(Color.rgb(10, 14, 30), Color.rgb(10, 14, 30), Color.rgb(73, 75, 122), dp(10)));
+        android.graphics.drawable.StateListDrawable field = new android.graphics.drawable.StateListDrawable();
+        field.addState(new int[]{android.R.attr.state_focused}, gradient(BG, PANEL, GOLD, dp(10)));
+        field.addState(new int[0], gradient(BG, BG, LINE, dp(10)));
+        edit.setBackground(field);
         edit.setSelectAllOnFocus(false);
         return edit;
     }
@@ -9516,23 +9542,23 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
 
     private TextView button(String label, boolean primary) {
         int ink = primary ? Color.rgb(28, 23, 19) : Color.rgb(234, 235, 248);
-        TextView control = text(label, 9, ink, true);
+        TextView control = text(label, 10, ink, true);
         control.setGravity(Gravity.CENTER);
-        control.setLetterSpacing(0.055f);
-        control.setPadding(dp(12), 0, dp(12), 0);
+        control.setLetterSpacing(0.035f);
+        control.setPadding(dp(9), 0, dp(9), 0);
         android.content.res.ColorStateList inkStates = new android.content.res.ColorStateList(
                 new int[][]{new int[]{-android.R.attr.state_enabled}, new int[0]},
                 new int[]{Color.rgb(155, 162, 183), ink});
         control.setTextColor(inkStates);
         android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
         states.addState(new int[]{-android.R.attr.state_enabled},
-                gradient(Color.rgb(38, 44, 59), Color.rgb(26, 32, 46), Color.rgb(63, 70, 88), dp(9)));
-        states.addState(new int[0], gradient(primary ? Color.rgb(249, 220, 158) : Color.rgb(42, 54, 79),
-                primary ? Color.rgb(187, 138, 74) : Color.rgb(23, 32, 52),
-                primary ? GOLD_BRIGHT : Color.rgb(83, 100, 134), dp(9)));
-        control.setBackground(new android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(Color.argb(55, 255, 248, 220)), states, null));
-        control.setMinimumHeight(dp(40));
+                gradient(Color.rgb(40, 49, 52), Color.rgb(28, 37, 41), LINE, dp(9)));
+        states.addState(new int[]{android.R.attr.state_focused}, gradient(primary ? GOLD_BRIGHT : PANEL_LIGHT,
+                primary ? GOLD : PANEL, GOLD_BRIGHT, dp(9)));
+        states.addState(new int[0], gradient(primary ? Color.rgb(246, 215, 156) : Color.rgb(38, 50, 55),
+                primary ? Color.rgb(194, 147, 77) : PANEL, primary ? GOLD_BRIGHT : LINE, dp(9)));
+        control.setBackground(touchSurface(states));
+        control.setMinimumHeight(dp(44));
         control.setClickable(true);
         control.setFocusable(true);
         control.setOnTouchListener((view, event) -> {
@@ -9553,6 +9579,42 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
         view.setTypeface(Typeface.create(bold ? "sans-serif" : "sans-serif", bold ? Typeface.BOLD : Typeface.NORMAL));
         view.setIncludeFontPadding(true);
         return view;
+    }
+
+    private TextView displayText(String value, float size, int color) {
+        TextView view = text(value, size, color, true);
+        view.setTextSize(size);
+        view.setTypeface(DISPLAY);
+        return view;
+    }
+
+    private android.graphics.drawable.RippleDrawable touchSurface(android.graphics.drawable.Drawable surface) {
+        return new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(Color.argb(46, 248, 220, 171)), surface, null);
+    }
+
+    private FrameLayout sceneArtwork(int resource, int radius, int edge, boolean horizontal) {
+        FrameLayout frame = new FrameLayout(this);
+        frame.setBackground(gradient(PANEL_LIGHT, PANEL, edge, dp(radius)));
+        if (resource == 0) return frame;
+        frame.setClipToOutline(radius > 0);
+        ImageView image = new ImageView(this);
+        image.setImageResource(resource);
+        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        FrameLayout.LayoutParams fill = new FrameLayout.LayoutParams(-1, -1);
+        if (edge != Color.TRANSPARENT) fill.setMargins(dp(1), dp(1), dp(1), dp(1));
+        frame.addView(image, fill);
+        View shade = new View(this);
+        GradientDrawable scrim = new GradientDrawable(horizontal ? GradientDrawable.Orientation.LEFT_RIGHT
+                : GradientDrawable.Orientation.TOP_BOTTOM, horizontal
+                ? new int[]{0xf0091117, 0x94091117, 0x18091117}
+                : new int[]{0x24091117, 0x66091117, 0xf0091117});
+        shade.setBackground(scrim);
+        FrameLayout.LayoutParams shadeSize = new FrameLayout.LayoutParams(-1, -1);
+        if (edge != Color.TRANSPARENT) shadeSize.setMargins(dp(1), dp(1), dp(1), dp(1));
+        frame.addView(shade, shadeSize);
+        return frame;
     }
 
     private GradientDrawable gradient(int top, int bottom, int stroke, int radius) {
