@@ -56,7 +56,7 @@ function updateRecordEditor(source) {
 }
 
 function updateBetaHelp(source) {
-    return source
+    const updated = source
         .replace("Bot-only Ranked testing", "Ranked against AI")
         .replace("Beta Testers always play Ranked against bots. New players under six completed Ranked games and rating at or below 1,200 can receive training bots when no human is queued, with a 40% bot chance when a human is available. Bots and Beta Testers do not appear on the public Ranked ladder.",
             "Beta testers can use the regular Ranked button to play an AI opponent immediately. Results are visible in Battle Records and leave public rating unchanged.")
@@ -65,7 +65,10 @@ function updateBetaHelp(source) {
         .replaceAll("BOT-ONLY RANKED", "RANKED AI")
         .replaceAll("RANKED TESTS", "RANKED AI DUELS")
         .replace("Beta Tester enabled. Ranked will use bots only.",
-            "Beta Tester enabled. Ranked matches now pair this player with AI.");
+            "Beta Tester enabled. Access follows the Ranked AI availability setting.");
+    const mount = 'if(name==="beta")loadBeta();';
+    return 'import { mountBetaRankedSettings } from "/beta-ranked-settings.js";\n' +
+        replaceOnce(updated, mount, 'if(name==="beta"){mountBetaRankedSettings($("beta"),api);loadBeta();}');
 }
 
 function gameSession(cookie) {
