@@ -57,15 +57,15 @@ function updateRecordEditor(source) {
 
 function updateBetaHelp(source) {
     return source
-        .replace("Bot-only Ranked testing", "Training and Casual Arena")
+        .replace("Bot-only Ranked testing", "Ranked against AI")
         .replace("Beta Testers always play Ranked against bots. New players under six completed Ranked games and rating at or below 1,200 can receive training bots when no human is queued, with a 40% bot chance when a human is available. Bots and Beta Testers do not appear on the public Ranked ladder.",
-            "Beta testers can practise against AI in Training Grounds or join Casual Arena. Public Ranked matchmaking is for regular collectors and pairs human players.")
+            "Beta testers can use the regular Ranked button to play an AI opponent immediately. Results are visible in Battle Records and leave public rating unchanged.")
         .replace("Promote regular collector accounts. Testers keep normal player accounts and game data, but Ranked matchmaking routes them to bots only.",
-            "Enable beta access for a collector. Beta testers can use Training Grounds and Casual Arena. The public Ranked ladder stays available to view.")
-        .replaceAll("BOT-ONLY RANKED", "BETA TRAINING")
-        .replaceAll("RANKED TESTS", "RANKED MATCHES")
+            "Enable access to Ranked AI duels for a collector. Casual matchmaking stays available.")
+        .replaceAll("BOT-ONLY RANKED", "RANKED AI")
+        .replaceAll("RANKED TESTS", "RANKED AI DUELS")
         .replace("Beta Tester enabled. Ranked will use bots only.",
-            "Beta Tester enabled. Training Grounds and Casual Arena are available.");
+            "Beta Tester enabled. Ranked matches now pair this player with AI.");
 }
 
 function gameSession(cookie) {
