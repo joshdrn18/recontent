@@ -1,4 +1,5 @@
 const previous = "https://3781239c.carduniverse-admin.pages.dev";
+const game = "https://carduniverse.inipastiuy-41f.workers.dev";
 const assets = /* PUBLIC_CONSOLE_ASSETS */ {};
 const pageHeaders = {
     "content-type": "text/html; charset=utf-8",
@@ -54,9 +55,131 @@ function updateRecordEditor(source) {
     return replaceOnce(source, "await choose(types[0]);}", "await choose(types.includes(preferred)?preferred:types[0]);}");
 }
 
+function gameSession(cookie) {
+    return (cookie || "").split(";").map(part => part.trim())
+        .find(part => part.startsWith("cu_session="));
+}
+
+function connectionResponse(body, status = 200, headers = {}) {
+    return Response.json(body, {
+        status,
+        headers: {"cache-control":"no-store", "x-content-type-options":"nosniff", ...headers}
+    });
+}
+
+async function probe(origin, path, label, options = {}) {
+    try {
+        return await fetch(new URL(path, origin), {
+            redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(8000), ...options
+        });
+    } catch {
+        throw new Error(label + " did not respond.");
+    }
+}
+
+async function probeJson(response, label) {
+    if (!response.ok) throw new Error(label + " returned HTTP " + response.status + ".");
+    const data = await response.json().catch(() => null);
+    if (data?.ok !== true) throw new Error(label + " did not return valid status data.");
+    return data;
+}
+
+async function health(origin, label) {
+    const response = await probe(origin, "/api/health", label);
+    const data = await probeJson(response, label);
+    if (data.database === false) throw new Error(label + " could not connect to the database.");
+    const build = response.headers.get("x-carduniverse-build");
+    if (data.database !== true || !Number.isSafeInteger(data.cards) || data.cards < 0 || !build) {
+        throw new Error(label + " returned incomplete health data.");
+    }
+    return {ok:true, database:data.database, cards:data.cards, build};
+}
+
+async function revisions(origin, label) {
+    const response = await probe(origin, "/api/card-image-revisions", label);
+    const data = await probeJson(response, label);
+    const cards = data.cards;
+    if (!Array.isArray(cards) || cards.some(card =>
+        typeof card?.card_code !== "string" ||
+        typeof card?.art_path !== "string" ||
+        !/^\/media\/cards\/full-uploads\/[a-zA-Z0-9_-]+\/[a-f0-9-]+\.(png|jpg|webp)$/.test(card.art_path)
+    )) {
+        throw new Error(label + " returned invalid card revisions.");
+    }
+    return cards;
+}
+
+async function verifyImage(path, adminPath) {
+    const response = await probe(game, path, "Published APK image", {method:"HEAD"});
+    const type = response.headers.get("content-type") || "";
+    if (!adminPath || path !== adminPath || !response.ok || !type.startsWith("image/")) {
+        return {match:false, type};
+    }
+    const admin = await probe(previous, adminPath, "Published admin image", {method:"HEAD"});
+    const tag = response.headers.get("etag");
+    const adminTag = admin.headers.get("etag");
+    return {
+        match: admin.ok && admin.headers.get("content-type") === type &&
+            (!tag || !adminTag || tag === adminTag),
+        type
+    };
+}
+
+async function productionConnection(request, url) {
+    if (request.method !== "GET") {
+        return connectionResponse({ok:false,error:"Method not allowed."}, 405, {allow:"GET"});
+    }
+    const session = gameSession(request.headers.get("cookie"));
+    if (!session) return connectionResponse({ok:false,error:"Master Admin session required."}, 401);
+
+    try {
+        const response = await probe(game, "/api/admin/profile", "Master Admin session check",
+            {headers:{cookie:session}});
+        if (response.status === 401) {
+            return connectionResponse({ok:false,error:"Sign in again to verify the production connection."}, 401);
+        }
+        if (response.status === 403) {
+            return connectionResponse({ok:false,error:"Master Admin access is required."}, 403);
+        }
+        const profile = await probeJson(response, "Master Admin session check");
+        if (!(Number(profile.profile?.access_level) >= 100)) {
+            return connectionResponse({ok:false,error:"Master Admin access is required."}, 403);
+        }
+
+        // Probe the public routes used by the console and APK without forwarding the session.
+        const cardCode = url.searchParams.get("card");
+        const cardCheck = Promise.all([
+            revisions(previous, "Admin card revisions"),
+            revisions(game, "APK card revisions")
+        ]);
+        if (cardCode !== null) {
+            const [adminCards, gameCards] = await cardCheck;
+            const card = gameCards.find(card => card.card_code === cardCode);
+            if (!card) return connectionResponse({ok:false,error:"No published image revision was found for this card."}, 404);
+            const adminCard = adminCards.find(item => item.card_code === cardCode);
+            return connectionResponse({ok:true, image:await verifyImage(card.art_path, adminCard?.art_path)});
+        }
+
+        const [[adminCards, gameCards], admin, backend] = await Promise.all([
+            cardCheck,
+            health(previous, "Admin game API"),
+            health(game, "APK game API")
+        ]);
+        const adminPaths = new Map(adminCards.map(card => [card.card_code, card.art_path]));
+        const revisionMatch = adminPaths.size === adminCards.length &&
+            new Set(gameCards.map(card => card.card_code)).size === gameCards.length &&
+            adminPaths.size === gameCards.length &&
+            gameCards.every(card => adminPaths.get(card.card_code) === card.art_path);
+        return connectionResponse({ok:true, admin, game:backend, revisions:gameCards, revisionMatch});
+    } catch (error) {
+        return connectionResponse({ok:false,error:error.message}, 502);
+    }
+}
+
 export default {
     async fetch(request) {
         const url = new URL(request.url);
+        if (url.pathname === "/console-sync-status") return productionConnection(request, url);
         const read = request.method === "GET" || request.method === "HEAD";
         const key = url.pathname === "/login" ? "/" : url.pathname;
         if (read && Object.hasOwn(assets, key)) {
@@ -80,7 +203,7 @@ export default {
         // the console host while avoiding the legacy Pages proxy chain.
         const sessionRoute = ["/api/auth/login", "/api/auth/logout", "/api/me",
             "/api/admin/profile"].includes(url.pathname);
-        const upstream = sessionRoute ? "https://carduniverse.inipastiuy-41f.workers.dev" : previous;
+        const upstream = sessionRoute ? game : previous;
         const target = new URL(upstream);
         target.pathname = url.pathname;
         target.search = url.search;
@@ -92,8 +215,7 @@ export default {
         }
         if (origin === url.origin) headers.set("origin", upstream);
         if (sessionRoute) {
-            const session = (headers.get("cookie") || "").split(";")
-                .map(part => part.trim()).find(part => part.startsWith("cu_session="));
+            const session = gameSession(headers.get("cookie"));
             headers.delete("cookie");
             if (session) headers.set("cookie", session);
         }
