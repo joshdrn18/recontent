@@ -124,6 +124,11 @@ public final class MainActivity extends Activity {
         }
     };
 
+    private boolean arenaVisible;
+    private JSONObject arenaStatus;
+    private int arenaStatusGeneration;
+    private final Runnable arenaStatusTick = this::pollArenaStatus;
+
     private final Runnable chatRefreshTick = new Runnable() {
         @Override public void run() {
             if ("chat".equals(activeTab) && !isFinishing()) {
@@ -867,6 +872,8 @@ public final class MainActivity extends Activity {
 
     private void renderTab(String tab) {
         ui.removeCallbacks(chatRefreshTick);
+        stopArenaStatusCheck();
+        arenaStatus = null;
         activeTab = tab;
         int request = ++activePageRequest;
         refreshNav();
@@ -1693,8 +1700,7 @@ public final class MainActivity extends Activity {
         JSONObject active = data.optJSONObject("activeMatch");
         JSONObject queue = data.optJSONObject("queue");
         boolean observer = isAdminAccount() || data.optBoolean("rankedHidden");
-        boolean betaTester = data.optBoolean("betaTesting")
-                || (me != null && me.optBoolean("is_beta_tester"));
+        boolean betaTester = isBetaAccount(data);
         int accent = observer ? VIOLET : betaTester ? VIOLET : GOLD_BRIGHT;
 
         LinearLayout hero = new LinearLayout(this);
@@ -1722,15 +1728,15 @@ public final class MainActivity extends Activity {
         copy.addView(eyebrow);
         copy.addView(text(observer ? "ARENA OBSERVER" : "THE GRAND ARENA",
                 17, TEXT, true));
-        String seasonName = season == null ? "SEASON ACTIVE"
+        String seasonName = season == null ? "NO ACTIVE SEASON"
                 : season.optString("name", "SEASON ACTIVE");
         copy.addView(text(seasonName.toUpperCase(java.util.Locale.ROOT), 8,
                 GOLD_BRIGHT, true));
         TextView detail = text(observer
                 ? "Public standings and match records"
-                : betaTester ? "Beta test mode · Ranked uses training bots only"
                 : active != null ? "Your live duel is in progress"
-                : queue != null ? "Searching for a worthy opponent"
+                : queue != null ? "Searching for an opponent"
+                : betaTester ? "Training Grounds and Casual Arena are available."
                 : "Build your formation. Prove your strategy.",
                 8, MUTED, false);
         detail.setMaxLines(2);
@@ -1752,9 +1758,9 @@ public final class MainActivity extends Activity {
         footer.setOrientation(LinearLayout.HORIZONTAL);
         footer.setGravity(Gravity.CENTER_VERTICAL);
         String state = observer ? "OBSERVER ACCESS"
-                : betaTester ? "BETA TESTER · BOT ONLY"
                 : active != null ? "LIVE MATCH"
                 : queue != null ? "MATCHMAKING"
+                : betaTester ? "BETA TESTER"
                 : "READY TO FIGHT";
         TextView stateChip = text("●  " + state, 7, (observer || betaTester) ? VIOLET : CYAN, true);
         stateChip.setPadding(dp(9), dp(6), dp(9), dp(6));
@@ -2311,7 +2317,56 @@ public final class MainActivity extends Activity {
         phase11ShowSheet(dialog, shell, 660);
     }
 
+    private boolean isBetaAccount(JSONObject state) {
+        return (state != null && state.optBoolean("betaTesting")) ||
+                (me != null && (me.optBoolean("is_beta_tester") || me.optInt("is_beta_tester") == 1));
+    }
+
+    private void stopArenaStatusCheck() {
+        ui.removeCallbacks(arenaStatusTick);
+        arenaStatusGeneration++;
+    }
+
+    private void scheduleArenaStatusCheck() {
+        ui.removeCallbacks(arenaStatusTick);
+        if (arenaVisible && "arena".equals(activeTab) && me != null && !isAdminAccount() &&
+                arenaStatus != null && !arenaStatus.optBoolean("rankedHidden") &&
+                !arenaStatusKey(arenaStatus).isEmpty()) {
+            ui.postDelayed(arenaStatusTick, 5_000);
+        }
+    }
+
+    private static String arenaStatusKey(JSONObject state) {
+        JSONObject match = state.optJSONObject("activeMatch");
+        if (match != null) {
+            return match.optString("match_id") + ":" + match.optInt("current_turn")
+                    + ":" + match.optString("myMove") + ":" + match.optBoolean("opponentSubmitted");
+        }
+        JSONObject queue = state.optJSONObject("queue");
+        return queue == null ? "" : "queue:" + queue.optString("mode")
+                + ":" + queue.optString("joined_at") + ":" + queue.optLong("power");
+    }
+
+    private void pollArenaStatus() {
+        if (!arenaVisible || arenaStatus == null || !"arena".equals(activeTab)) return;
+        int generation = arenaStatusGeneration;
+        api.get("/api/arena", result -> ui.post(() -> {
+            if (!arenaVisible || generation != arenaStatusGeneration || arenaStatus == null ||
+                    !"arena".equals(activeTab) || isFinishing()) return;
+            if (result.ok() && !arenaStatusKey(arenaStatus).equals(arenaStatusKey(result.data))) {
+                content.removeAllViews();
+                addScreenHero("arena");
+                addLiveConfigRefresh("arena");
+                renderArena(result.data);
+            } else {
+                scheduleArenaStatusCheck();
+            }
+        }));
+    }
+
     private void renderArena(JSONObject data) {
+        arenaStatus = data;
+        scheduleArenaStatusCheck();
         JSONObject currentMatch=data.optJSONObject("activeMatch");
         if(currentMatch==null){
             addArenaHeader(data);
@@ -2322,8 +2377,7 @@ public final class MainActivity extends Activity {
             LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(0,dp(44),1f);hp.leftMargin=dp(6);destinations.addView(history,hp);
             content.addView(destinations,rowParams());
         }
-        boolean betaTester = data.optBoolean("betaTesting")
-                || (me != null && me.optBoolean("is_beta_tester"));
+        boolean betaTester = isBetaAccount(data);
         if (betaTester) {
             LinearLayout betaNotice = sectionPanel();
             betaNotice.setBackground(gradient(Color.rgb(45, 36, 76), Color.rgb(15, 17, 39),
@@ -2355,7 +2409,7 @@ if (isAdminAccount() || data.optBoolean("rankedHidden")) {
 
         JSONObject rating = data.optJSONObject("rating");
         JSONObject season = data.optJSONObject("season");
-        if (rating != null && currentMatch==null) {
+        if (rating != null && currentMatch == null && !betaTester) {
             LinearLayout ranked = sectionPanel();
             ranked.setOrientation(LinearLayout.HORIZONTAL);
             ranked.setGravity(Gravity.CENTER_VERTICAL);
@@ -2452,10 +2506,16 @@ if (isAdminAccount() || data.optBoolean("rankedHidden")) {
                     + formatNumber(queue.optLong("power")), 15, TEXT, true);
             details.setGravity(Gravity.CENTER);
             waiting.addView(details);
-            TextView hint = text("Refresh to check whether an opponent has joined.",
-                    8, MUTED, false);
+            boolean rankedQueue = "RANKED".equals(queue.optString("mode"));
+            TextView hint = text(rankedQueue
+                    ? "Looking for a collector in your tier."
+                    : "Waiting for another collector to join Casual Arena.",
+                    10, MUTED, false);
             hint.setGravity(Gravity.CENTER);
             waiting.addView(hint);
+            TextView updates = text("Updates automatically while Arena is open.", 9, CYAN, false);
+            updates.setGravity(Gravity.CENTER);
+            waiting.addView(updates);
             LinearLayout actions = new LinearLayout(this);
             actions.setGravity(Gravity.CENTER);
             TextView refresh = button("REFRESH QUEUE", true);
@@ -2487,7 +2547,7 @@ if (isAdminAccount() || data.optBoolean("rankedHidden")) {
             content.addView(hero, rowParams());
             LinearLayout modes=new LinearLayout(this);
             modes.addView(arenaModeTile("CASUAL DUEL","Open matchmaking","⚔",CYAN,()->joinArenaQueue("CASUAL")),new LinearLayout.LayoutParams(0,dp(154),1f));
-            if (!betaTester && !data.optBoolean("rankedHidden") && !data.optBoolean("rankedBanned")) {
+            if (!betaTester && season != null && !data.optBoolean("rankedHidden") && !data.optBoolean("rankedBanned")) {
                 LinearLayout.LayoutParams rankedParams=new LinearLayout.LayoutParams(0,dp(154),1f);rankedParams.leftMargin=dp(7);
                 modes.addView(arenaModeTile("RANKED DUEL","Compete for season rank","♜",GOLD_BRIGHT,()->joinArenaQueue("RANKED")),rankedParams);
             }
@@ -7177,11 +7237,17 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
         JSONArray rows = data.optJSONArray("leaderboard");
         if (rows == null) rows = new JSONArray();
         boolean adminViewer = isAdminAccount() || data.optBoolean("hidden");
-        addModeSpotlight(adminViewer ? "ADMIN OBSERVER MODE" : "COMPETITIVE SEASON",
-                adminViewer ? "Public Ranked ladder" : (season == null ? "Ranked Season" : season.optString("name", "Ranked Season")),
+        boolean beta = !adminViewer && isBetaAccount(data);
+        addModeSpotlight(adminViewer ? "ADMIN OBSERVER MODE" : beta ? "BETA TESTER" : "COMPETITIVE SEASON",
+                adminViewer || beta ? "Public Ranked ladder" : (season == null ? "Ranked Season" : season.optString("name", "Ranked Season")),
                 adminViewer ? "Read-only access. Admin accounts are never placed on the public ladder and cannot enter PvP."
+                        : beta ? "Beta accounts can view the ladder and play Casual Arena."
                         : "Climb the seasonal ladder through tactical duels and earn your place among the top collectors.",
                 "♛", GOLD_BRIGHT);
+        if (beta) {
+            addPhase13Link("Training Grounds", "Play AI Battle without affecting account progression.",
+                    () -> renderTab("training"));
+        }
         if (season == null || season.length() == 0) {
             showNotice("There is no active Ranked Season at the moment.");
             return;
@@ -7218,7 +7284,7 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
             banned.addView(text(data.optString("rankedBanUntil", "Permanent restriction"), 8, MUTED, false));
             content.addView(banned, rowParams());
         }
-        if (rating != null) {
+        if (rating != null && !beta) {
             LinearLayout hero = sectionPanel();
             hero.addView(text("COMPETITIVE SEASON", 8, GOLD, true));
             hero.addView(text(season.optString("name", "Ranked Season"), 20, TEXT, true));
@@ -7245,8 +7311,6 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
                             + player.optInt("losses") + "L",
                     player.optString("tier", "BRONZE")), rowParams());
         }
-        boolean beta = data.optBoolean("betaTesting") || (me != null && me.optBoolean("is_beta_tester"));
-        if (beta) addPhase13Link("Training Grounds", "Practice modes for beta accounts.", () -> renderTab("training"));
         if (!beta && !data.optBoolean("rankedBanned")) {
             TextView enter = button("FIND RANKED MATCH", true);
             enter.setOnClickListener(v -> confirmAction("Queue for Ranked Arena?",
@@ -8193,7 +8257,7 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
         TextView name=text(me.optString("display_name","Collector"),22,TEXT,true);name.setGravity(Gravity.CENTER);name.setMaxLines(2);hero.addView(name);
         TextView handle=text("@"+me.optString("username","collector"),11,CYAN,true);handle.setGravity(Gravity.CENTER);hero.addView(handle);
         TextView title=text("LEVEL "+formatNumber(me.optLong("collector_level",1))+"  ·  "+me.optString("role","collector").toUpperCase(java.util.Locale.ROOT),11,GOLD_BRIGHT,true);title.setGravity(Gravity.CENTER);hero.addView(title);
-        if(me.optBoolean("is_beta_tester")){TextView beta=text("BETA TESTER  ·  RANKED BOT ONLY",9,VIOLET,true);hero.addView(beta);}
+        if(isBetaAccount(null)){TextView beta=text("BETA TESTER",9,VIOLET,true);hero.addView(beta);}
         TextView equipped=text("",12,VIOLET,true);equipped.setGravity(Gravity.CENTER);equipped.setVisibility(View.GONE);hero.addView(equipped);
         int level=Math.max(1,me.optInt("collector_level",1));int xp=Math.max(0,me.optInt("collector_xp",0));
         int need=progression==null?0:progression.optInt("xpRequired",0);
@@ -9545,6 +9609,8 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
     }
 
     private void onLogout() {
+        stopArenaStatusCheck();
+        arenaStatus = null;
         api.post("/api/auth/logout", new JSONObject(), result -> ui.post(() -> {
             api.clearSession();
             me = null;
@@ -9564,12 +9630,16 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
     @Override
     protected void onResume() {
         super.onResume();
+        arenaVisible = true;
+        scheduleArenaStatusCheck();
         startAutoSync();
         if (bgmEnabled && gameAudio != null) gameAudio.startAmbient();
     }
 
     @Override
     protected void onPause() {
+        arenaVisible = false;
+        stopArenaStatusCheck();
         ui.removeCallbacks(autoSyncTick);
         if (gameAudio != null) gameAudio.stopAmbient();
         super.onPause();
@@ -9590,6 +9660,7 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
 
     @Override
     protected void onDestroy() {
+        stopArenaStatusCheck();
         ui.removeCallbacks(autoSyncTick);
         if (gameAudio != null) gameAudio.release();
         super.onDestroy();
