@@ -6340,7 +6340,7 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
         if (data.has("decks")) {
             LinearLayout modeDecks = sectionPanel();
             modeDecks.addView(text("MODE-SPECIFIC DECKS", 13, TEXT, true));
-            modeDecks.addView(text("Choose which saved deck Android activates when you enter each mode.",
+            modeDecks.addView(text("Choose a battle deck for each mode. Your main Formation stays selected.",
                     11, MUTED, false));
             addGap(modeDecks, 8);
             addModeDeckSelector(modeDecks, "pvp", "PVP · Arena and Ranked", deckIds, deckNames,deckItems,cardsById);
