@@ -134,16 +134,14 @@ public final class ApiClient {
             post(path, body, callback);
             return;
         }
-        executor.execute(() -> {
-            Result activated = executeRequest("POST", "/api/decks/" + android.net.Uri.encode(deckId)
-                    + "/activate", new JSONObject());
-            if (!activated.ok()) {
-                callback.complete(new Result(activated.status, null,
-                        "Mode deck could not be activated. Check your selection in Team. " + activated.error));
-                return;
-            }
-            callback.complete(executeRequest("POST", path, body));
-        });
+        try {
+            JSONObject request = body == null ? new JSONObject() : new JSONObject(body.toString());
+            request.put("battleDeckId", deckId);
+            post(path, request, callback);
+        } catch (org.json.JSONException error) {
+            if (callback != null) callback.complete(new Result(400, null,
+                    "The selected battle deck could not be sent. Check your selection in Team."));
+        }
     }
 
     private void request(String method, String path, JSONObject body, Callback callback) {
