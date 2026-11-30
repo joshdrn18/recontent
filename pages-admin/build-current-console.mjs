@@ -15,11 +15,12 @@ function replaceOnce(source, before, after) {
 }
 
 const local = name => readFile(new URL(name, import.meta.url), "utf8");
-const [html, extra, overview, styles, template] = await Promise.all([
+const [html, extra, overview, styles, aiSettings, template] = await Promise.all([
     readFile(input, "utf8"),
     readFile(extraModule, "utf8"),
     local("firstlight-overview.js"),
     local("firstlight-overview.css"),
+    local("beta-ranked-settings.js"),
     local("current-console-overlay.mjs")
 ]);
 if (!html.includes("CardUniverse · Admin Command Center") || !html.includes("/unified-sync.js") ||
@@ -46,6 +47,7 @@ const assets = {
     "/": pack(page),
     "/unified-extra.js": pack(tools),
     "/firstlight-overview.js": pack(overview),
+    "/beta-ranked-settings.js": pack(aiSettings),
     "/firstlight-overview.css": pack(styles)
 };
 await writeFile(output, replaceOnce(template, "/* PUBLIC_CONSOLE_ASSETS */ {}", JSON.stringify(assets)));
