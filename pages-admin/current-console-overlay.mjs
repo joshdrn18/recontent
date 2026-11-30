@@ -55,6 +55,19 @@ function updateRecordEditor(source) {
     return replaceOnce(source, "await choose(types[0]);}", "await choose(types.includes(preferred)?preferred:types[0]);}");
 }
 
+function updateBetaHelp(source) {
+    return source
+        .replace("Bot-only Ranked testing", "Training and Casual Arena")
+        .replace("Beta Testers always play Ranked against bots. New players under six completed Ranked games and rating at or below 1,200 can receive training bots when no human is queued, with a 40% bot chance when a human is available. Bots and Beta Testers do not appear on the public Ranked ladder.",
+            "Beta testers can practise against AI in Training Grounds or join Casual Arena. Public Ranked matchmaking is for regular collectors and pairs human players.")
+        .replace("Promote regular collector accounts. Testers keep normal player accounts and game data, but Ranked matchmaking routes them to bots only.",
+            "Enable beta access for a collector. Beta testers can use Training Grounds and Casual Arena. The public Ranked ladder stays available to view.")
+        .replaceAll("BOT-ONLY RANKED", "BETA TRAINING")
+        .replaceAll("RANKED TESTS", "RANKED MATCHES")
+        .replace("Beta Tester enabled. Ranked will use bots only.",
+            "Beta Tester enabled. Training Grounds and Casual Arena are available.");
+}
+
 function gameSession(cookie) {
     return (cookie || "").split(";").map(part => part.trim())
         .find(part => part.startsWith("cu_session="));
@@ -199,11 +212,10 @@ export default {
             });
         }
 
-        // Session routes are shared with the game clients. Keep their cookies on
-        // the console host while avoiding the legacy Pages proxy chain.
-        const sessionRoute = ["/api/auth/login", "/api/auth/logout", "/api/me",
-            "/api/admin/profile"].includes(url.pathname);
-        const upstream = sessionRoute ? game : previous;
+        // Send session checks and admin edits to the game API without a second Pages proxy.
+        const gameRoute = url.pathname.startsWith("/api/admin/") ||
+            ["/api/auth/login", "/api/auth/logout", "/api/me"].includes(url.pathname);
+        const upstream = gameRoute ? game : previous;
         const target = new URL(upstream);
         target.pathname = url.pathname;
         target.search = url.search;
@@ -211,10 +223,11 @@ export default {
         headers.delete("host");
         const origin = headers.get("origin");
         if (!read && origin && origin !== url.origin) {
-            return Response.json({ok:false,error:"Request origin did not match this console."}, {status:403});
+            return Response.json({ok:false,error:"Open the Admin Console directly at " + url.origin +
+                " before saving settings."}, {status:403});
         }
         if (origin === url.origin) headers.set("origin", upstream);
-        if (sessionRoute) {
+        if (gameRoute) {
             const session = gameSession(headers.get("cookie"));
             headers.delete("cookie");
             if (session) headers.set("cookie", session);
@@ -230,7 +243,8 @@ export default {
         }
 
         const editor = url.pathname === "/unified-ops.js" ? updateOperations
-            : url.pathname === "/unified-editor.js" ? updateRecordEditor : null;
+            : url.pathname === "/unified-editor.js" ? updateRecordEditor
+            : url.pathname === "/unified-phase.js" ? updateBetaHelp : null;
         if (request.method === "GET" && editor && result.ok) {
             // This route serves one bounded JavaScript module from the pinned deployment.
             const source = await result.text();
