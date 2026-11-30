@@ -182,21 +182,21 @@ final class FirstlightSceneView extends FrameLayout {
         skybox = KTX1Loader.INSTANCE.createSkybox(engine, sky, options);
         viewer.getScene().setSkybox(skybox);
         indirectLight = KTX1Loader.INSTANCE.createIndirectLight(engine, ambient, options);
-        indirectLight.setIntensity(24000);
+        indirectLight.setIntensity(scene == Scene.ARENA ? 19500 : 24000);
         viewer.getScene().setIndirectLight(indirectLight);
 
         LightManager lights = engine.getLightManager();
         int sun = lights.getInstance(viewer.getLight());
         lights.setDirection(sun, 0.51f, -0.78f, -0.39f);
-        lights.setIntensity(sun, 63000);
-        lights.setColor(sun, 1.0f, 0.86f, 0.71f);
+        lights.setIntensity(sun, scene == Scene.ARENA ? 71000 : 63000);
+        lights.setColor(sun, 1.0f, scene == Scene.ARENA ? 0.82f : 0.86f, 0.71f);
         viewer.getCamera().setExposure(11f, 1f / 100f, 150f);
         com.google.android.filament.View view = viewer.getView();
         view.setAntiAliasing(com.google.android.filament.View.AntiAliasing.FXAA);
         com.google.android.filament.View.BloomOptions glow = new com.google.android.filament.View.BloomOptions();
         glow.enabled = true;
         glow.resolution = 160;
-        glow.strength = 0.16f;
+        glow.strength = scene == Scene.ARENA ? 0.21f : 0.16f;
         view.setBloomOptions(glow);
 
         com.google.android.filament.View.FogOptions fog = new com.google.android.filament.View.FogOptions();

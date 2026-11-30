@@ -23,7 +23,7 @@ rng = random.Random(2207)
 material_objects = defaultdict(list)
 
 
-def material(name, color, roughness, metal=0, texture=None, emission=0):
+def material(name, color, roughness, metal=0, texture=None, emission=0, normal_scale=.73):
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
     tree = mat.node_tree
@@ -39,7 +39,7 @@ def material(name, color, roughness, metal=0, texture=None, emission=0):
         normal.image = bpy.data.images.load(str(ROOT / (texture+'_normal.png')), check_existing=True)
         normal.image.colorspace_settings.name = 'Non-Color'
         bump = tree.nodes.new('ShaderNodeNormalMap')
-        bump.inputs['Strength'].default_value = 0.73
+        bump.inputs['Strength'].default_value = normal_scale
         tree.links.new(normal.outputs['Color'], bump.inputs['Color'])
         tree.links.new(bump.outputs['Normal'], shader.inputs['Normal'])
     if emission:
@@ -243,28 +243,60 @@ def gate():
 
 
 def arena():
+    iron = material('Blackened forged iron', (.16,.18,.19), .42, .78, 'arena_iron', normal_scale=.45)
+    paver = material('Split-face slate', (.32,.36,.37), .79, texture='arena_slate', normal_scale=.92)
     floor(7.35)
-    for ring,z,mat in [(4.88,.06,BASALT),(4.19,.13,BRONZE),(4.06,.16,STONE),(2.35,.19,TRIM),(2.22,.22,BASALT)]:
-        drum(0,0,z,ring,ring,.09,mat,48,.02)
+    for ring,z,mat in [(4.95,.06,BASALT),(4.68,.14,TRIM),(4.51,.19,iron),(4.41,.24,paver),(1.37,.278,BASALT)]:
+        drum(0,0,z,ring,ring,.09,mat,64,.014)
+
+    # Stone joints and worn metal inlays remain legible from the low gameplay camera.
+    sectors = 32
+    for index in range(sectors):
+        a = TAU * index / sectors
+        b = TAU * (index + 1) / sectors
+        for radius, z in [(4.21,.292),(1.44,.286)]:
+            face = [(a+.012,radius),(a+.012,radius+.035),(b-.012,radius+.035),(b-.012,radius)]
+            vertices = [(math.cos(theta)*r,math.sin(theta)*r,z+dz)
+                        for dz in [-.008,.008] for theta,r in face]
+            polygon('Duel circle inlay',vertices,
+                    [(3,2,1,0),(4,5,6,7),(0,1,5,4),(1,2,6,5),(2,3,7,6),(3,0,4,7)],BRONZE)
+        turn = (a+b)/2
+        for radius in [3.24,3.76]:
+            block(radius*math.cos(turn),radius*math.sin(turn),.285,.28,.027,.013,
+                  iron,.003,turn)
+        if index % 4 == 0:
+            points = [(1.33,0),(.85,.16),(.60,0),(.85,-.16)]
+            vertices = [(x*math.cos(turn)-y*math.sin(turn),x*math.sin(turn)+y*math.cos(turn),.331)
+                        for x,y in points]
+            polygon('Duel seal compass',vertices,[(0,1,2,3)],BRONZE)
+    drum(0,0,.306,.34,.34,.025,BRONZE,12,.007)
+    drum(0,0,.322,.25,.25,.015,TEAL,12,.004)
+
     for side in [-1,1]:
         x=2.73*side
-        for z,r,mat in [(.18,1.32,STONE),(.32,1.19,TRIM),(.43,1.03,BASALT)]:
-            drum(x,.3,z,r,r+.05,.17,mat,16)
+        for z,r,mat in [(.34,1.22,BASALT),(.43,1.16,paver),(.49,1.07,iron)]:
+            drum(x,.3,z,r,r+.045,.12,mat,32,.011)
         for a in [-.5,.5,1.7]:
-            lantern(x+.70*math.cos(a),.30+.70*math.sin(a),.49,side<0)
+            lantern(x+.72*math.cos(a),.30+.72*math.sin(a),.49,side<0)
+    # A low gallery and silhouette arch keep the skyline away from the card lanes.
     for i in range(12):
         a=i*TAU/12+.1
         if math.sin(a)<-.36: continue
         x,y=6.30*math.cos(a),6.30*math.sin(a)
         height=rng.uniform(2.55,3.45)
         pillar(x,y,height,radius=.36)
+        block(x,y,height-.07,.67,.67,.08,iron,.014,a)
         lantern(x,y,height-.045, i%2==0)
     for i in range(12):
         a=i*TAU/12+.33
         if math.sin(a)<-.53:continue
         x,y=6.68*math.cos(a),6.68*math.sin(a)
         for z in [.55,.98,1.42]:
-            block(x,y,z,2.45,.58,.39,STONE,.055,a+math.pi/2)
+            block(x,y,z,2.45,.58,.39,STONE,.044,a+math.pi/2)
+        block(x,y,1.68,2.41,.64,.14,TRIM,.019,a+math.pi/2)
+    arch(6.13,2.82,1.61,.52)
+    for pier in [-1.62,1.62]:
+        pillar(pier,6.13,2.81,radius=.40)
 
 
 def tower():

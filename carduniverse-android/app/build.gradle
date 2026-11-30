@@ -17,8 +17,8 @@ android {
         applicationId 'com.carduniverse.game'
         minSdk 24
         targetSdk 34
-        versionCode 54
-        versionName '2.40.0'
+        versionCode 55
+        versionName '2.41.0'
     }
 
     signingConfigs {
