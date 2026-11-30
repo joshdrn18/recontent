@@ -1736,7 +1736,7 @@ public final class MainActivity extends Activity {
                 ? "Public standings and match records"
                 : active != null ? "Your live duel is in progress"
                 : queue != null ? "Searching for an opponent"
-                : betaTester ? "Training Grounds and Casual Arena are available."
+                : betaTester ? "Ranked duels pair you with AI."
                 : "Build your formation. Prove your strategy.",
                 8, MUTED, false);
         detail.setMaxLines(2);
@@ -1767,7 +1767,7 @@ public final class MainActivity extends Activity {
         stateChip.setBackground(gradient(Color.rgb(25, 36, 59),
                 Color.rgb(15, 24, 43), (observer || betaTester) ? VIOLET : CYAN, dp(20)));
         footer.addView(stateChip);
-        TextView rank = text(betaTester ? "BETA TEST · UNRANKED"
+        TextView rank = text(betaTester ? "RANKED · AI OPPONENTS"
                 : rating == null ? (observer ? "PUBLIC LADDER" : "CASUAL  ·  RANKED")
                 : rating.optString("tier", "BRONZE") + "  ·  "
                 + formatNumber(rating.optLong("rating")) + " RATING",
@@ -2241,7 +2241,9 @@ public final class MainActivity extends Activity {
         boolean first = historyPlayerOne(entry);
         boolean bot = entry.optInt(first ? "player_two_is_bot" : "player_one_is_bot") == 1;
         String opponent = entry.optString(first ? "player_two_name" : "player_one_name", "Collector");
-        return opponent + " · " + (bot ? "Training bot" : humanize(entry.optString("mode", "CASUAL")));
+        String arenaMode = entry.optString("mode", "CASUAL");
+        String label = bot ? ("RANKED".equals(arenaMode) ? "Ranked AI" : "Training AI") : humanize(arenaMode);
+        return opponent + " · " + label;
     }
 
     private String historyOutcome(String mode, JSONObject entry) {
@@ -2318,8 +2320,8 @@ public final class MainActivity extends Activity {
     }
 
     private boolean isBetaAccount(JSONObject state) {
-        return (state != null && state.optBoolean("betaTesting")) ||
-                (me != null && (me.optBoolean("is_beta_tester") || me.optInt("is_beta_tester") == 1));
+        if (state != null && state.has("betaTesting")) return state.optBoolean("betaTesting");
+        return me != null && (me.optBoolean("is_beta_tester") || me.optInt("is_beta_tester") == 1);
     }
 
     private void stopArenaStatusCheck() {
@@ -2382,8 +2384,8 @@ public final class MainActivity extends Activity {
             LinearLayout betaNotice = sectionPanel();
             betaNotice.setBackground(gradient(Color.rgb(45, 36, 76), Color.rgb(15, 17, 39),
                     VIOLET, dp(12)));
-            betaNotice.addView(text("BETA TESTER MODE  ·  TRAINING ARENA", 8, VIOLET, true));
-            betaNotice.addView(text("Beta accounts can use Training Grounds or play Casual Arena.",
+            betaNotice.addView(text("BETA TESTER · RANKED AI", 8, VIOLET, true));
+            betaNotice.addView(text("Play Ranked against AI. Your results appear in Battle Records. Public rating is unchanged.",
                     8, MUTED, false));
             content.addView(betaNotice, rowParams());
         }
@@ -2442,8 +2444,9 @@ if (isAdminAccount() || data.optBoolean("rankedHidden")) {
                 LinearLayout botCopy = new LinearLayout(this);
                 botCopy.setOrientation(LinearLayout.VERTICAL);
                 botCopy.setPadding(dp(9), 0, 0, 0);
-                botCopy.addView(text("TRAINING BOT OPPONENT", 8, CYAN, true));
-                botCopy.addView(text("Practice match · server-controlled bot · not a human player", 7, MUTED, false));
+                boolean betaRanked = active.optBoolean("betaRanked");
+                botCopy.addView(text(betaRanked ? "RANKED AI OPPONENT" : "TRAINING AI OPPONENT", 8, CYAN, true));
+                botCopy.addView(text(betaRanked ? "Beta duel · public rating unchanged" : "Practice match · server-controlled opponent", 7, MUTED, false));
                 botNotice.addView(botCopy, new LinearLayout.LayoutParams(0, -2, 1f));
                 content.addView(botNotice, rowParams());
             }
@@ -2541,15 +2544,15 @@ if (isAdminAccount() || data.optBoolean("rankedHidden")) {
             LinearLayout copy = new LinearLayout(this);
             copy.setOrientation(LinearLayout.VERTICAL);
             copy.addView(text("ENTER THE ARENA", 15, TEXT, true));
-            copy.addView(text("Choose a queue and challenge another collector.", 8, MUTED, false));
+            copy.addView(text("Choose a duel to enter the battlefield.", 8, MUTED, false));
             hero.addView(copy, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             content.addView(hero, rowParams());
             LinearLayout modes=new LinearLayout(this);
             modes.addView(arenaModeTile("CASUAL DUEL","Open matchmaking","⚔",CYAN,()->joinArenaQueue("CASUAL")),new LinearLayout.LayoutParams(0,dp(154),1f));
-            if (!betaTester && season != null && !data.optBoolean("rankedHidden") && !data.optBoolean("rankedBanned")) {
+            if ((betaTester || season != null) && !data.optBoolean("rankedHidden") && !data.optBoolean("rankedBanned")) {
                 LinearLayout.LayoutParams rankedParams=new LinearLayout.LayoutParams(0,dp(154),1f);rankedParams.leftMargin=dp(7);
-                modes.addView(arenaModeTile("RANKED DUEL","Compete for season rank","♜",GOLD_BRIGHT,()->joinArenaQueue("RANKED")),rankedParams);
+                modes.addView(arenaModeTile("RANKED DUEL",betaTester ? "Play against AI" : "Compete for season rank","♜",GOLD_BRIGHT,()->joinArenaQueue("RANKED")),rankedParams);
             }
             content.addView(modes,rowParams());
             showNotice("Strike deals damage, Guard reduces incoming damage, and Focus charges your next action.");
@@ -7239,14 +7242,15 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
         boolean adminViewer = isAdminAccount() || data.optBoolean("hidden");
         boolean beta = !adminViewer && isBetaAccount(data);
         addModeSpotlight(adminViewer ? "ADMIN OBSERVER MODE" : beta ? "BETA TESTER" : "COMPETITIVE SEASON",
-                adminViewer || beta ? "Public Ranked ladder" : (season == null ? "Ranked Season" : season.optString("name", "Ranked Season")),
+                adminViewer ? "Public Ranked ladder" : (season == null ? "Ranked Season" : season.optString("name", "Ranked Season")),
                 adminViewer ? "Read-only access. Admin accounts are never placed on the public ladder and cannot enter PvP."
-                        : beta ? "Beta accounts can view the ladder and play Casual Arena."
+                        : beta ? "Start a Ranked duel against AI and review the result in Battle Records."
                         : "Climb the seasonal ladder through tactical duels and earn your place among the top collectors.",
                 "♛", GOLD_BRIGHT);
-        if (beta) {
-            addPhase13Link("Training Grounds", "Play AI Battle without affecting account progression.",
-                    () -> renderTab("training"));
+        if (!adminViewer && !data.optBoolean("rankedBanned") && (beta || season != null)) {
+            TextView enter = button("FIND RANKED MATCH", true);
+            enter.setOnClickListener(v -> joinArenaQueue("RANKED"));
+            content.addView(enter, rowParams());
         }
         if (season == null || season.length() == 0) {
             showNotice("There is no active Ranked Season at the moment.");
@@ -7311,20 +7315,7 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
                             + player.optInt("losses") + "L",
                     player.optString("tier", "BRONZE")), rowParams());
         }
-        if (!beta && !data.optBoolean("rankedBanned")) {
-            TextView enter = button("FIND RANKED MATCH", true);
-            enter.setOnClickListener(v -> confirmAction("Queue for Ranked Arena?",
-                    "Ranked matchmaking uses your live rating and season.", () ->
-                    postWithModeDeck("pvp", "/api/arena/queue", payload("mode", "RANKED"), result -> ui.post(() -> {
-                        if (!result.ok()) showResultDialog("Ranked queue unavailable", result.error);
-                        else {
-                            showResultDialog("RANKED MATCHMAKING", result.data.optString("message",
-                                    result.data.optBoolean("matched") ? "Match found." : "Searching for an opponent."));
-                            renderTab("arena");
-                        }
-                    }))));
-            content.addView(enter, new LinearLayout.LayoutParams(dp(210), dp(40)));
-        }
+
     }
 
     private void showChoiceDialog(String title, String subtitle, String[] options,
@@ -7968,10 +7959,11 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
                 }
                 JSONObject active = result.data.optJSONObject("activeMatch");
                 showResultDialog(active != null
-                                ? (active.optBoolean("opponentIsBot") ? "◈ TRAINING BOT FOUND" : "⚔ MATCH FOUND")
+                                ? (active.optBoolean("opponentIsBot") ? "◈ AI OPPONENT FOUND" : "⚔ MATCH FOUND")
                                 : "MATCHMAKING",
                         active != null ? "Opponent found: " + active.optString("opponentName", "Collector")
-                                + (active.optBoolean("opponentIsBot") ? "\nTraining match · not a human player." : "")
+                                + (active.optBoolean("betaRanked") ? "\nRanked Beta · public rating unchanged."
+                                : active.optBoolean("opponentIsBot") ? "\nTraining duel against AI." : "")
                                 : "You have joined the " + mode + " queue.");
                 renderTab("arena");
             }));
