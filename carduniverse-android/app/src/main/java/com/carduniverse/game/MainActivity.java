@@ -543,9 +543,10 @@ public final class MainActivity extends Activity {
         item.setPadding(dp(2), dp(4), dp(2), dp(4));
         item.addView(navIcon(key), new LinearLayout.LayoutParams(dp(20), dp(20)));
         TextView name = text(label, 9, MUTED, true);
-        name.setSingleLine(true);
+        name.setIncludeFontPadding(false);
+        name.setMaxLines(1);
         name.setGravity(Gravity.CENTER);
-        item.addView(name);
+        item.addView(name, new LinearLayout.LayoutParams(-1, dp(15)));
         item.setContentDescription(label);
         item.setFocusable(true);
         item.setOnClickListener(v -> {
@@ -1053,7 +1054,7 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams actionSize = new LinearLayout.LayoutParams(-2, -2);
         actionSize.topMargin = dp(9);
         copy.addView(actions, actionSize);
-        hero.addView(copy, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START));
+        hero.addView(copy, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM | Gravity.START));
 
         TextView orbit = button("View Gate", false);
         orbit.setOnClickListener(v -> showGateScene());
@@ -1062,7 +1063,7 @@ public final class MainActivity extends Activity {
         hero.addView(orbit, orbitSize);
         Configuration screen = getResources().getConfiguration();
         int proposedHeight = (screen.screenWidthDp - (compactLayout ? 22 : 106)) * 39 / 100;
-        int visibleHeight = Math.round(screen.screenHeightDp * (compactLayout ? .51f : .56f));
+        int visibleHeight = Math.round(screen.screenHeightDp * (compactLayout ? .48f : .56f));
         int height = Math.max(188, Math.min(264, Math.min(proposedHeight, visibleHeight)));
         LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, dp(height));
         size.bottomMargin = dp(9);
@@ -1097,9 +1098,12 @@ public final class MainActivity extends Activity {
         icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         tile.addView(icon, new LinearLayout.LayoutParams(dp(16), dp(16)));
         TextView count = text(formatNumber(value), 13, TEXT, true);
-        count.setSingleLine(true);
-        tile.addView(count);
-        tile.addView(text(label, 8, MUTED, true));
+        count.setMaxLines(1);
+        count.setGravity(Gravity.CENTER);
+        tile.addView(count, new LinearLayout.LayoutParams(-1, -2));
+        TextView caption = text(label, 9, MUTED, true);
+        caption.setGravity(Gravity.CENTER);
+        tile.addView(caption, new LinearLayout.LayoutParams(-1, -2));
         tile.setFocusable(true);
         tile.setOnClickListener(v -> {
             if (currency.isEmpty()) {
@@ -1110,7 +1114,7 @@ public final class MainActivity extends Activity {
                 renderTab("wallet_history");
             }
         });
-        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(0, dp(67), 1f);
+        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(0, dp(compactLayout ? 59 : 67), 1f);
         if (row.getChildCount() > 0) size.leftMargin = dp(6);
         row.addView(tile, size);
     }
@@ -2417,7 +2421,9 @@ if (isAdminAccount() || data.optBoolean("rankedHidden")) {
         JSONObject active = data.optJSONObject("activeMatch");
         JSONObject queue = data.optJSONObject("queue");
         if (active != null) {
-            content.addView(createArenaBattleStage(active), rowParams());
+            LinearLayout.LayoutParams stageSize = rowParams();
+            stageSize.height = dp(214);
+            content.addView(createArenaBattleStage(active), stageSize);
             String myMove = active.isNull("myMove")?"":active.optString("myMove", "");
             if (myMove.isEmpty()) {
                 content.addView(createArenaMoveHand(active), rowParams());
@@ -2560,10 +2566,12 @@ if (isAdminAccount() || data.optBoolean("rankedHidden")) {
 
             title = text("NO ACTIVE CARD", 9, TEXT, true);
             title.setGravity(Gravity.CENTER);
-            title.setSingleLine(true);
+            title.setMaxLines(1);
+            title.setIncludeFontPadding(false);
             title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            title.setPadding(0, dp(4), 0, 0);
-            root.addView(title);
+            LinearLayout.LayoutParams titleSize = new LinearLayout.LayoutParams(-1, dp(12));
+            titleSize.topMargin = dp(3);
+            root.addView(title, titleSize);
 
             meta = text("Assign a card in Formation", 7, MUTED, false);
             meta.setGravity(Gravity.CENTER);
@@ -2757,8 +2765,10 @@ if (isAdminAccount() || data.optBoolean("rankedHidden")) {
         icon.setColorFilter(accent);
         icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         tile.addView(icon, new LinearLayout.LayoutParams(dp(19), dp(19)));
-        tile.addView(text(title, 12, TEXT, true));
-        TextView hint = text(detail, 8, MUTED, false);
+        TextView label = text(title, 12, TEXT, true);
+        label.setGravity(Gravity.CENTER);
+        tile.addView(label, new LinearLayout.LayoutParams(-1, -2));
+        TextView hint = text(detail, 9, MUTED, false);
         hint.setGravity(Gravity.CENTER);
         hint.setMaxLines(2);
         tile.addView(hint);
