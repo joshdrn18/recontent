@@ -151,7 +151,7 @@ public final class ApiClient {
         });
     }
 
-    void postArenaMove(String path, JSONObject body, Callback callback) {
+    void postArenaMove(String path, JSONObject body, boolean retryImmediately, Callback callback) {
         String currentSession = session;
         executor.execute(() -> {
             if (!java.util.Objects.equals(currentSession, session)) {
@@ -159,7 +159,7 @@ public final class ApiClient {
                 return;
             }
             Result result = executeRequest("POST", path, body, 6000, 9000);
-            if ((result.status == 0 || result.status >= 500)
+            if (retryImmediately && (result.status == 0 || result.status >= 500)
                     && java.util.Objects.equals(currentSession, session)) {
                 result = executeRequest("POST", path, body, 6000, 9000);
             }
