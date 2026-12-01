@@ -4244,6 +4244,84 @@ if (isAdminAccount() || data.optBoolean("rankedHidden")) {
                 });
     }
 
+    private void showArenaPerformanceTest() {
+        android.app.Dialog dialog = new android.app.Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout shell = phase11Sheet("", "Arena 3D Performance", "", CYAN);
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout preview = new LinearLayout(this);
+        preview.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(preview);
+        shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        int availableHeight = getResources().getDisplayMetrics().heightPixels;
+        int availableWidth = getResources().getDisplayMetrics().widthPixels;
+        int height = Math.min(dp(490), availableHeight - dp(16));
+        int screenWidth = content == null ? 0 : content.getWidth();
+        int width = Math.min(availableWidth - dp(16), Math.max(dp(280), screenWidth + dp(32)));
+        int previewHeight = Math.min(dp(214), Math.max(dp(112), height - dp(140)));
+        FrameLayout world = new FrameLayout(this);
+        world.setBackground(gradient(PANEL_LIGHT, BG, LINE, dp(13)));
+        world.setClipToOutline(true);
+        preview.addView(world, new LinearLayout.LayoutParams(-1, previewHeight));
+        TextView status = text("", 11, TEXT, false);
+        status.setPadding(0, dp(7), 0, dp(6));
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        preview.addView(status, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout controls = new LinearLayout(this);
+        TextView again = button("Run Again", true);
+        TextView copy = button("Copy Result", false);
+        TextView close = button("Close", false);
+        for (TextView button : new TextView[]{again, copy, close}) {
+            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(0, dp(44), 1f);
+            if (controls.getChildCount() > 0) size.leftMargin = dp(6);
+            controls.addView(button, size);
+        }
+        shell.addView(controls, rowParams());
+        close.setOnClickListener(v -> dialog.dismiss());
+        copy.setOnClickListener(v -> {
+            android.content.ClipboardManager clipboard =
+                    (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (clipboard == null) return;
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Arena 3D Performance", status.getText()));
+            Toast.makeText(this, "Arena result copied", Toast.LENGTH_SHORT).show();
+        });
+
+        Runnable run = () -> {
+            again.setEnabled(false);
+            copy.setEnabled(false);
+            status.setText("Loading the Arena 3D preview…");
+            world.removeAllViews();
+            FirstlightSceneView scene = new FirstlightSceneView(this, FirstlightSceneView.Scene.ARENA,
+                    true, true, false, new FirstlightSceneView.PerformanceListener() {
+                @Override public void onSampling(long loadMillis) {
+                    status.setText(String.format(java.util.Locale.US,
+                            "3D ready in %d ms · Measuring the next 6 seconds…", loadMillis));
+                }
+                @Override public void onResult(ArenaFrameSample.Result result, int width, int height) {
+                    status.setText(String.format(java.util.Locale.US,
+                            "Arena 3D · %.1f FPS over 6 seconds\nLoad time · %d ms · Longest frame gap · %.1f ms\nPreview · %d × %d px",
+                            result.framesPerSecond, result.loadMillis, result.longestGapMillis, width, height));
+                    again.setEnabled(true);
+                    copy.setEnabled(true);
+                }
+                @Override public void onUnavailable(String message) {
+                    status.setText(message);
+                    again.setEnabled(true);
+                    copy.setEnabled(true);
+                }
+            });
+            world.addView(scene, new FrameLayout.LayoutParams(-1, -1));
+            scroll.scrollTo(0, 0);
+        };
+        again.setOnClickListener(v -> run.run());
+        phase11ShowSheet(dialog, shell, 490);
+        Window window = dialog.getWindow();
+        if (window != null) window.setLayout(width, height);
+        run.run();
+    }
+
     private void renderSettings(JSONObject data) {
 addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
                 "Tune the soundtrack, interface feedback and your player account preferences.",
@@ -4275,6 +4353,10 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
         });
         gameplayPrefs.addView(graphics, rowParams());
         gameplayPrefs.addView(text("Drag to orbit in Home and the Tower. The Arena also uses a 3D battlefield.", 10, MUTED, false), rowParams());
+        LinearLayout arenaTest = dataRow("Arena 3D performance", "Measure load time and frame delivery on this device.", "TEST");
+        arenaTest.setFocusable(true);
+        arenaTest.setOnClickListener(v -> showArenaPerformanceTest());
+        gameplayPrefs.addView(arenaTest, rowParams());
         addAudioSetting(gameplayPrefs, "Purchase confirmations",
                 "Ask before spending Gold, Gems or other shop currencies.", 5);
         LinearLayout refreshRow = dataRow("Chat refresh interval",
