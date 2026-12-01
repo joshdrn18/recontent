@@ -9523,7 +9523,9 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
         JSONObject calendar=data.optJSONObject("calendar"),modifier=data.optJSONObject("modifier");
         String week=calendar==null?"":calendar.optString("week");int best=data.optInt("best");boolean viewOnly=data.optBoolean("view_only");
         addModeSpotlight("WEEKLY ASCENSION","Floor "+best+" / 20",calendar==null?"Weekly challenge":"Week of "+week+"  ·  Resets "+calendar.optString("next_week"),"♜",GOLD_BRIGHT);
-        addFirstlightScene(FirstlightSceneView.Scene.TOWER, "Weekly Tower", 180);
+        int towerWidth = getResources().getConfiguration().screenWidthDp - (compactLayout ? 22 : 106);
+        int towerHeight = Math.min(240, Math.max(180, Math.round(towerWidth * .31f)));
+        addFirstlightScene(FirstlightSceneView.Scene.TOWER, "Weekly Tower", towerHeight);
         LinearLayout event=sectionPanel();phase15Heading(event,"ACTIVE WEEKLY MODIFIER");if(modifier!=null){event.addView(text(modifier.optString("name"),17,CYAN,true));event.addView(text(modifier.optString("description"),11,MUTED,false));}content.addView(event,rowParams());
         LinearLayout progress=sectionPanel();progress.addView(text("TOWER PROGRESS  ·  "+best+" / 20",11,GOLD_BRIGHT,true));ProgressBar bar=new RealmMeter(this);bar.setMax(20);bar.setProgress(best);bar.setProgressTintList(android.content.res.ColorStateList.valueOf(GOLD_BRIGHT));progress.addView(bar,new LinearLayout.LayoutParams(-1,dp(9)));content.addView(progress,rowParams());
         if(viewOnly)showNotice("This account can view the Tower but cannot challenge floors.");
