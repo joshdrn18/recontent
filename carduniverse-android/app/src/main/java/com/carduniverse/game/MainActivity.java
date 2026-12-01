@@ -110,6 +110,7 @@ public final class MainActivity extends Activity {
     private boolean autoSyncEnabled = true;
     private boolean reduceMotionEnabled = false;
     private boolean scene3dEnabled = true;
+    private SceneQuality sceneQuality = SceneQuality.HIGH;
     private boolean purchaseConfirmationsEnabled = true;
     private int chatRefreshSeconds = 5;
     private static final int REQUEST_PROFILE_AVATAR = 7302;
@@ -183,6 +184,7 @@ public final class MainActivity extends Activity {
         autoSyncEnabled = gamePrefs.getBoolean("auto_sync_enabled", true);
         reduceMotionEnabled = gamePrefs.getBoolean("reduce_motion_enabled", false);
         scene3dEnabled = gamePrefs.getBoolean("firstlight_scene_3d", true);
+        sceneQuality = SceneQuality.saved(gamePrefs.getString("firstlight_scene_quality", ""));
         purchaseConfirmationsEnabled = gamePrefs.getBoolean("purchase_confirmations_enabled", true);
         chatRefreshSeconds = Math.max(3, Math.min(15, gamePrefs.getInt("chat_refresh_seconds", 5)));
         gameAudio = new GameAudioEngine();
@@ -1089,7 +1091,7 @@ public final class MainActivity extends Activity {
         FrameLayout world = new FrameLayout(this);
         world.setBackground(gradient(PANEL, BG, LINE, dp(14)));
         world.setClipToOutline(true);
-        world.addView(new FirstlightSceneView(this, FirstlightSceneView.Scene.GATE, scene3dEnabled,
+        world.addView(new FirstlightSceneView(this, FirstlightSceneView.Scene.GATE, scene3dEnabled, sceneQuality,
                 reduceMotionEnabled, true), new FrameLayout.LayoutParams(-1, -1));
         shell.addView(world, new LinearLayout.LayoutParams(-1, 0, 1f));
         addGap(shell, 8);
@@ -2843,7 +2845,7 @@ if (isAdminAccount() || data.optBoolean("rankedHidden")) {
             setBackground(gradient(PANEL_LIGHT, BG, LINE, dp(15)));
             setClipToOutline(true);
             addView(new FirstlightSceneView(MainActivity.this, FirstlightSceneView.Scene.ARENA,
-                    scene3dEnabled, reduceMotionEnabled, false), new FrameLayout.LayoutParams(-1, -1));
+                    scene3dEnabled, sceneQuality, reduceMotionEnabled, false), new FrameLayout.LayoutParams(-1, -1));
             View shade = new View(MainActivity.this);
             shade.setBackground(gradient(0xa10a1519, 0x710a1519, Color.TRANSPARENT, 0));
             addView(shade, new FrameLayout.LayoutParams(-1, -1));
@@ -4417,82 +4419,239 @@ if (isAdminAccount() || data.optBoolean("rankedHidden")) {
                 });
     }
 
-    private void showArenaPerformanceTest() {
-        android.app.Dialog dialog = new android.app.Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout shell = phase11Sheet("", "Arena 3D Performance", "", CYAN);
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout preview = new LinearLayout(this);
-        preview.setOrientation(LinearLayout.VERTICAL);
-        scroll.addView(preview);
-        shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
-
-        int availableHeight = getResources().getDisplayMetrics().heightPixels;
-        int availableWidth = getResources().getDisplayMetrics().widthPixels;
-        int height = Math.min(dp(490), availableHeight - dp(16));
-        int screenWidth = content == null ? 0 : content.getWidth();
-        int width = Math.min(availableWidth - dp(16), Math.max(dp(280), screenWidth + dp(32)));
-        int previewHeight = Math.min(dp(214), Math.max(dp(112), height - dp(140)));
-        FrameLayout world = new FrameLayout(this);
-        world.setBackground(gradient(PANEL_LIGHT, BG, LINE, dp(13)));
-        world.setClipToOutline(true);
-        preview.addView(world, new LinearLayout.LayoutParams(-1, previewHeight));
-        TextView status = text("", 11, TEXT, false);
-        status.setPadding(0, dp(7), 0, dp(6));
-        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        preview.addView(status, new LinearLayout.LayoutParams(-1, -2));
-
-        LinearLayout controls = new LinearLayout(this);
-        TextView again = button("Run Again", true);
-        TextView copy = button("Copy Result", false);
-        TextView close = button("Close", false);
-        for (TextView button : new TextView[]{again, copy, close}) {
-            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(0, dp(44), 1f);
-            if (controls.getChildCount() > 0) size.leftMargin = dp(6);
-            controls.addView(button, size);
+    private String[] sceneQualityLabels() {
+        SceneQuality[] qualities = SceneQuality.values();
+        String[] labels = new String[qualities.length];
+        for (int i = 0; i < qualities.length; i++) {
+            labels[i] = qualities[i].label;
         }
-        shell.addView(controls, rowParams());
-        close.setOnClickListener(v -> dialog.dismiss());
-        copy.setOnClickListener(v -> {
+        return labels;
+    }
+
+    private void addGraphicsSettings(LinearLayout settings) {
+        android.widget.Switch graphics = new android.widget.Switch(this);
+        graphics.setText("Firstlight 3D scenes");
+        graphics.setTextColor(TEXT);
+        graphics.setTextSize(13);
+        graphics.setChecked(scene3dEnabled);
+        graphics.setMinHeight(dp(44));
+        graphics.setOnCheckedChangeListener((view, checked) -> {
+            scene3dEnabled = checked;
+            gamePrefs.edit().putBoolean("firstlight_scene_3d", checked).apply();
+        });
+        settings.addView(graphics, rowParams());
+
+        TextView preset = button("Graphics Quality · " + sceneQuality.label, false);
+        TextView detail = text(sceneQuality.description, 10, MUTED, false);
+        java.util.function.Consumer<SceneQuality> apply = quality -> {
+            sceneQuality = quality;
+            gamePrefs.edit().putString("firstlight_scene_quality", quality.name()).apply();
+            preset.setText("Graphics Quality · " + quality.label);
+            detail.setText(quality.description);
+        };
+        preset.setOnClickListener(v -> showChoiceDialog("Graphics Quality", "Applied to Gate, Arena and Tower.",
+                sceneQualityLabels(), index -> apply.accept(SceneQuality.values()[index])));
+        settings.addView(preset, new LinearLayout.LayoutParams(-1, dp(42)));
+        settings.addView(detail, rowParams());
+
+        LinearLayout test = dataRow("3D Performance Test", "Compare Gate, Arena and Tower render quality.", "TEST");
+        test.setFocusable(true);
+        test.setOnClickListener(v -> new ScenePerformanceDialog(apply).show());
+        settings.addView(test, rowParams());
+    }
+
+    private final class ScenePerformanceDialog {
+        private final java.util.function.Consumer<SceneQuality> applyPreset;
+        private final SceneBenchmark benchmark = new SceneBenchmark();
+        private final java.util.ArrayDeque<FirstlightSceneView.Scene> queue = new java.util.ArrayDeque<>();
+        private final android.app.Dialog dialog = new android.app.Dialog(MainActivity.this);
+        private final FrameLayout world = new FrameLayout(MainActivity.this);
+        private final ScrollView scroll = new ScrollView(MainActivity.this);
+        private final TextView status = text("", 11, TEXT, false);
+        private final TextView summary = text("", 11, MUTED, false);
+        private final TextView suggestion = text("", 11, GOLD_BRIGHT, true);
+        private final TextView sceneButton = button("", false);
+        private final TextView qualityButton = button("", false);
+        private final TextView run = button("Run Scene", true);
+        private final TextView runAll = button("Run All", false);
+        private final TextView copy = button("Copy Results", false);
+        private final TextView apply = button("", true);
+        private FirstlightSceneView.Scene selected = FirstlightSceneView.Scene.ARENA;
+        private SceneQuality quality = sceneQuality;
+        private boolean running;
+        private int generation;
+
+        ScenePerformanceDialog(java.util.function.Consumer<SceneQuality> applyPreset) {
+            this.applyPreset = applyPreset;
+        }
+
+        void show() {
+            dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+            LinearLayout shell = phase11Sheet("", "3D Performance Test", "", CYAN);
+            addDialogButtons(shell, sceneButton, qualityButton);
+            addGap(shell, 5);
+            LinearLayout preview = new LinearLayout(MainActivity.this);
+            preview.setOrientation(LinearLayout.VERTICAL);
+            scroll.addView(preview);
+            shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+            int height = Math.min(dp(520), getResources().getDisplayMetrics().heightPixels - dp(16));
+            int previewHeight = Math.min(dp(214), Math.max(dp(96), height - dp(209)));
+            world.setBackground(gradient(PANEL_LIGHT, BG, LINE, dp(13)));
+            world.setClipToOutline(true);
+            status.setPadding(0, dp(6), 0, dp(5));
+            status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            preview.addView(status, new LinearLayout.LayoutParams(-1, -2));
+            preview.addView(world, new LinearLayout.LayoutParams(-1, previewHeight));
+            preview.addView(suggestion, new LinearLayout.LayoutParams(-1, -2));
+            summary.setPadding(0, dp(5), 0, dp(6));
+            preview.addView(summary, new LinearLayout.LayoutParams(-1, -2));
+
+            TextView close = button("Close", false);
+            addGap(shell, 6);
+            addDialogButtons(shell, run, runAll);
+            addGap(shell, 5);
+            addDialogButtons(shell, copy, apply, close);
+            sceneButton.setOnClickListener(v -> selectScene());
+            qualityButton.setOnClickListener(v -> showChoiceDialog("Test Quality", "Choose the preset to measure.",
+                    sceneQualityLabels(), index -> {
+                        quality = SceneQuality.values()[index];
+                        showIdle("Ready for a six-second camera sweep.");
+                    }));
+            run.setOnClickListener(v -> {
+                if (running) {
+                    generation++;
+                    queue.clear();
+                    showIdle("Test stopped.");
+                } else {
+                    queue.add(selected);
+                    startNext();
+                }
+            });
+            runAll.setOnClickListener(v -> {
+                if (running) return;
+                queue.addAll(java.util.Arrays.asList(FirstlightSceneView.Scene.values()));
+                startNext();
+            });
+            copy.setOnClickListener(v -> copyResults());
+            apply.setOnClickListener(v -> {
+                SceneQuality recommendation = benchmark.recommended();
+                if (recommendation != null) {
+                    applyPreset.accept(recommendation);
+                    status.setText("Graphics quality set to " + recommendation.label + ".");
+                }
+            });
+            close.setOnClickListener(v -> dialog.dismiss());
+            dialog.setOnDismissListener(d -> {
+                generation++;
+                queue.clear();
+                world.removeAllViews();
+            });
+            showCenteredSheet(dialog, shell, 780, height);
+            showIdle("Ready for a six-second camera sweep.");
+        }
+
+        private void selectScene() {
+            FirstlightSceneView.Scene[] scenes = FirstlightSceneView.Scene.values();
+            String[] options = new String[scenes.length];
+            for (int i = 0; i < scenes.length; i++) options[i] = scenes[i].label;
+            showChoiceDialog("Test Scene", "", options, index -> {
+                selected = scenes[index];
+                showIdle("Ready for a six-second camera sweep.");
+            });
+        }
+
+        private void showIdle(String message) {
+            running = false;
+            world.removeAllViews();
+            world.setVisibility(View.VISIBLE);
+            world.addView(new FirstlightSceneView(MainActivity.this, selected, false, quality, true, false),
+                    new FrameLayout.LayoutParams(-1, -1));
+            status.setText(message);
+            scroll.scrollTo(0, 0);
+            updateControls();
+        }
+
+        private void startNext() {
+            FirstlightSceneView.Scene scene = queue.removeFirst();
+            SceneQuality preset = quality;
+            selected = scene;
+            running = true;
+            updateControls();
+            int test = ++generation;
+            world.removeAllViews();
+            world.setVisibility(View.VISIBLE);
+            scroll.scrollTo(0, 0);
+            status.setText("Loading " + scene.label + " · " + preset.label + "…");
+            world.addView(new FirstlightSceneView(MainActivity.this, scene, true, preset, true, false,
+                    new FirstlightSceneView.PerformanceListener() {
+                        @Override public void onSampling(long loadMillis) {
+                            if (test == generation) {
+                                status.setText(scene.label + " ready in " + loadMillis + " ms · Measuring a 6-second sweep…");
+                            }
+                        }
+
+                        @Override public void onResult(SceneFrameSample.Result result, int width, int height) {
+                            if (test != generation) return;
+                            benchmark.record(scene, preset, result, width, height);
+                            endTest(scene.label + " complete.");
+                        }
+
+                        @Override public void onUnavailable(String message) {
+                            if (test != generation) return;
+                            benchmark.unavailable(scene, preset, message);
+                            // Let the user inspect an interruption or renderer failure before starting another view.
+                            queue.clear();
+                            showIdle(message);
+                        }
+                    }), new FrameLayout.LayoutParams(-1, -1));
+        }
+
+        private void endTest(String message) {
+            if (!queue.isEmpty()) {
+                startNext();
+                return;
+            }
+            running = false;
+            world.removeAllViews();
+            world.setVisibility(View.GONE);
+            scroll.scrollTo(0, 0);
+            status.setText(message);
+            updateControls();
+        }
+
+        private void updateControls() {
+            sceneButton.setText(selected.label + "  ▾");
+            qualityButton.setText(quality.label + "  ▾");
+            sceneButton.setEnabled(!running);
+            qualityButton.setEnabled(!running);
+            runAll.setEnabled(!running);
+            run.setText(running ? "Stop Test" : "Run Scene");
+            String report = benchmark.summary();
+            summary.setText(report);
+            copy.setEnabled(!report.isEmpty());
+            SceneQuality recommendation = benchmark.recommended();
+            if (recommendation != null) {
+                suggestion.setText("Suggested " + recommendation.label
+                        + " · all scenes met the target of 30 FPS and a longest gap up to 100 ms.");
+            } else {
+                suggestion.setText(benchmark.hasCompleteRun()
+                        ? "No tested preset met the 30 FPS / 100 ms target across all three scenes."
+                        : "Run All measures all three scenes for a preset suggestion.");
+            }
+            apply.setVisibility(recommendation == null ? View.GONE : View.VISIBLE);
+            apply.setEnabled(!running);
+            if (recommendation != null) apply.setText("Apply " + recommendation.label);
+        }
+
+        private void copyResults() {
             android.content.ClipboardManager clipboard =
                     (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
             if (clipboard == null) return;
-            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Arena 3D Performance", status.getText()));
-            Toast.makeText(this, "Arena result copied", Toast.LENGTH_SHORT).show();
-        });
-
-        Runnable run = () -> {
-            again.setEnabled(false);
-            copy.setEnabled(false);
-            status.setText("Loading the Arena 3D preview…");
-            world.removeAllViews();
-            FirstlightSceneView scene = new FirstlightSceneView(this, FirstlightSceneView.Scene.ARENA,
-                    true, true, false, new FirstlightSceneView.PerformanceListener() {
-                @Override public void onSampling(long loadMillis) {
-                    status.setText(String.format(java.util.Locale.US,
-                            "3D ready in %d ms · Measuring the next 6 seconds…", loadMillis));
-                }
-                @Override public void onResult(ArenaFrameSample.Result result, int width, int height) {
-                    status.setText(String.format(java.util.Locale.US,
-                            "Arena 3D · %.1f FPS over 6 seconds\nLoad time · %d ms · Longest frame gap · %.1f ms\nPreview · %d × %d px",
-                            result.framesPerSecond, result.loadMillis, result.longestGapMillis, width, height));
-                    again.setEnabled(true);
-                    copy.setEnabled(true);
-                }
-                @Override public void onUnavailable(String message) {
-                    status.setText(message);
-                    again.setEnabled(true);
-                    copy.setEnabled(true);
-                }
-            });
-            world.addView(scene, new FrameLayout.LayoutParams(-1, -1));
-            scroll.scrollTo(0, 0);
-        };
-        again.setOnClickListener(v -> run.run());
-        phase11ShowSheet(dialog, shell, 490);
-        Window window = dialog.getWindow();
-        if (window != null) window.setLayout(width, height);
-        run.run();
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Firstlight 3D results",
+                    "CardUniverse " + BuildConfig.VERSION_NAME + " · 6-second preview sweeps\n" + benchmark.summary()));
+            Toast.makeText(MainActivity.this, "3D results copied", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void renderSettings(JSONObject data) {
@@ -4514,22 +4673,7 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
                 "Keep wallet, profile and account status updated while the game is open.", 3);
         addAudioSetting(gameplayPrefs, "Reduced motion",
                 "Skip card flip and decorative movement effects for a calmer experience.", 4);
-        android.widget.Switch graphics = new android.widget.Switch(this);
-        graphics.setText("Firstlight 3D scenes");
-        graphics.setTextColor(TEXT);
-        graphics.setTextSize(13);
-        graphics.setChecked(scene3dEnabled);
-        graphics.setMinHeight(dp(44));
-        graphics.setOnCheckedChangeListener((view, checked) -> {
-            scene3dEnabled = checked;
-            gamePrefs.edit().putBoolean("firstlight_scene_3d", checked).apply();
-        });
-        gameplayPrefs.addView(graphics, rowParams());
-        gameplayPrefs.addView(text("Drag to orbit in Home and the Tower. The Arena also uses a 3D battlefield.", 10, MUTED, false), rowParams());
-        LinearLayout arenaTest = dataRow("Arena 3D performance", "Measure load time and frame delivery on this device.", "TEST");
-        arenaTest.setFocusable(true);
-        arenaTest.setOnClickListener(v -> showArenaPerformanceTest());
-        gameplayPrefs.addView(arenaTest, rowParams());
+        addGraphicsSettings(gameplayPrefs);
         addAudioSetting(gameplayPrefs, "Purchase confirmations",
                 "Ask before spending Gold, Gems or other shop currencies.", 5);
         LinearLayout refreshRow = dataRow("Chat refresh interval",
@@ -8113,7 +8257,7 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
         shell.setGravity(Gravity.CENTER_HORIZONTAL);
         shell.addView(createSummonSeal(GOLD_BRIGHT, "✦", 86), new LinearLayout.LayoutParams(dp(86), dp(86)));
         dialog.setCancelable(false);
-        showSummonSheet(dialog, shell, 380, ViewGroup.LayoutParams.WRAP_CONTENT);
+        showCenteredSheet(dialog, shell, 380, ViewGroup.LayoutParams.WRAP_CONTENT);
         return dialog;
     }
 
@@ -8177,13 +8321,13 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
             stage.addView(copyScroll, new LinearLayout.LayoutParams(0, -1, 1f));
 
             addGap(shell, 9);
-            addSummonButtons(shell, skip, inspect, next);
+            addDialogButtons(shell, skip, inspect, next);
             next.setOnClickListener(v -> advance());
             skip.setOnClickListener(v -> results());
             dialog.setOnCancelListener(d -> results());
             dialog.setOnDismissListener(d -> stopFlip());
             prepareCard();
-            showSummonSheet(dialog, shell, 680, dp(456));
+            showCenteredSheet(dialog, shell, 680, dp(456));
         }
 
         private void prepareCard() {
@@ -8317,8 +8461,8 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
         turn.setOnClickListener(v -> preview.flip());
         TextView close = button("Close", false);
         close.setOnClickListener(v -> dialog.dismiss());
-        addSummonButtons(shell, close, turn);
-        showSummonSheet(dialog, shell, 510, dp(490));
+        addDialogButtons(shell, close, turn);
+        showCenteredSheet(dialog, shell, 510, dp(490));
     }
 
     private void showSummonResults(String packName, List<JSONObject> cards) {
@@ -8363,10 +8507,10 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
                         && !isFinishing() && !isDestroyed()) renderTab("summon");
             });
         });
-        showSummonSheet(dialog, shell, 620, dp(520));
+        showCenteredSheet(dialog, shell, 620, dp(520));
     }
 
-    private void addSummonButtons(LinearLayout shell, TextView... actions) {
+    private void addDialogButtons(LinearLayout shell, TextView... actions) {
         LinearLayout buttons = new LinearLayout(this);
         for (TextView action : actions) {
             LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(0, dp(42), 1f);
@@ -8376,7 +8520,7 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
         shell.addView(buttons, new LinearLayout.LayoutParams(-1, -2));
     }
 
-    private void showSummonSheet(android.app.Dialog dialog, LinearLayout shell, int widthDp, int height) {
+    private void showCenteredSheet(android.app.Dialog dialog, LinearLayout shell, int widthDp, int height) {
         dialog.setContentView(shell);
         dialog.setCanceledOnTouchOutside(false);
         dialog.show();
@@ -9703,7 +9847,7 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
         FrameLayout stage = new FrameLayout(this);
         stage.setBackground(gradient(Color.rgb(32, 41, 65), BG, GOLD, dp(14)));
         stage.setClipToOutline(true);
-        FirstlightSceneView world = new FirstlightSceneView(this, scene, scene3dEnabled, reduceMotionEnabled, true);
+        FirstlightSceneView world = new FirstlightSceneView(this, scene, scene3dEnabled, sceneQuality, reduceMotionEnabled, true);
         stage.addView(world, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout caption = new LinearLayout(this);
         caption.setOrientation(LinearLayout.VERTICAL);

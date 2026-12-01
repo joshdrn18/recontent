@@ -1,6 +1,6 @@
 package com.carduniverse.game;
 
-final class ArenaFrameSample {
+final class SceneFrameSample {
     static final long DURATION_MS = 6_000;
     private final long loadStarted;
     private boolean hasFrame;
@@ -10,7 +10,7 @@ final class ArenaFrameSample {
     private long longestGap;
     private int intervals;
 
-    ArenaFrameSample(long loadStarted) {
+    SceneFrameSample(long loadStarted) {
         this.loadStarted = loadStarted;
     }
 
