@@ -10,6 +10,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.view.Choreographer;
+import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.TextureView;
 import android.view.View;
@@ -63,7 +64,7 @@ final class FirstlightSceneView extends FrameLayout {
 
     interface PerformanceListener {
         void onSampling(long loadMillis);
-        void onResult(ArenaFrameSample.Result result, int width, int height);
+        void onResult(SceneFrameSample.Result result, int width, int height);
         void onUnavailable(String message);
     }
 
@@ -76,6 +77,7 @@ final class FirstlightSceneView extends FrameLayout {
 
     private final Scene scene;
     private final boolean use3d;
+    private final SceneQuality quality;
     private final boolean orbit;
     private final boolean reducedMotion;
     private final ImageView poster;
@@ -83,8 +85,10 @@ final class FirstlightSceneView extends FrameLayout {
     private final Choreographer.FrameCallback frameCallback = this::drawFrame;
     private final Runnable loadTimeout = () -> fallBack("The 3D scene took too long to load.");
     private final Runnable sampleTimeout = this::finishPerformance;
-    private ArenaFrameSample sample;
+    private SceneFrameSample sample;
     private boolean benchmarkVisible;
+    private boolean sweeping;
+    private long firstSampleFrame;
     private boolean waitingForScene;
     private boolean usingPoster;
     private ModelViewer viewer;
@@ -101,15 +105,17 @@ final class FirstlightSceneView extends FrameLayout {
     private boolean framePending;
     private boolean cameraConfigured;
 
-    FirstlightSceneView(Context context, Scene scene, boolean use3d, boolean reducedMotion, boolean orbit) {
-        this(context, scene, use3d, reducedMotion, orbit, null);
+    FirstlightSceneView(Context context, Scene scene, boolean use3d, SceneQuality quality,
+                       boolean reducedMotion, boolean orbit) {
+        this(context, scene, use3d, quality, reducedMotion, orbit, null);
     }
 
-    FirstlightSceneView(Context context, Scene scene, boolean use3d, boolean reducedMotion, boolean orbit,
-                       PerformanceListener performanceListener) {
+    FirstlightSceneView(Context context, Scene scene, boolean use3d, SceneQuality quality,
+                       boolean reducedMotion, boolean orbit, PerformanceListener performanceListener) {
         super(context);
         this.scene = scene;
         this.use3d = use3d;
+        this.quality = quality;
         this.orbit = orbit;
         this.reducedMotion = reducedMotion;
         this.performanceListener = performanceListener;
@@ -129,7 +135,7 @@ final class FirstlightSceneView extends FrameLayout {
         waitingForScene = use3d;
         framesAfterLoad = 0;
         if (performanceListener != null) {
-            sample = new ArenaFrameSample(System.nanoTime());
+            sample = new SceneFrameSample(System.nanoTime());
             benchmarkVisible = getWindowVisibility() == VISIBLE;
         }
         armLoadTimeout();
@@ -147,7 +153,7 @@ final class FirstlightSceneView extends FrameLayout {
             if (!supportsOpenGl()) {
                 MAIN.post(() -> {
                     if (generation == attachment && isAttachedToWindow()) {
-                        fallBack("This device reports no OpenGL ES 3.0 support. Showing Arena artwork.");
+                        fallBack("This device reports no OpenGL ES 3.0 support. Showing " + scene.label + " artwork.");
                     }
                 });
                 return;
@@ -165,7 +171,7 @@ final class FirstlightSceneView extends FrameLayout {
                 Log.w(TAG, "Could not load Firstlight geometry", error);
                 MAIN.post(() -> {
                     if (generation == attachment && isAttachedToWindow()) {
-                        fallBack("The 3D arena assets could not load. Showing Arena artwork.");
+                        fallBack("The 3D scene assets could not load. Showing " + scene.label + " artwork.");
                     }
                 });
             }
@@ -187,7 +193,7 @@ final class FirstlightSceneView extends FrameLayout {
 
     private void startRenderer(ByteBuffer model, ByteBuffer sky, ByteBuffer ambient) {
         if (nativeRendererUnavailable) {
-            fallBack("The native 3D renderer is unavailable on this device. Showing Arena artwork.");
+            fallBack("The native 3D renderer is unavailable on this device. Showing " + scene.label + " artwork.");
             return;
         }
         try {
@@ -195,7 +201,7 @@ final class FirstlightSceneView extends FrameLayout {
             cameraOrbit = new Manipulator.Builder()
                     .orbitHomePosition(scene.x, scene.y, scene.z)
                     .targetPosition(0, scene.targetY, scene.targetZ)
-                    .orbitSpeed(0.0035f, 0.0035f)
+                    .orbitSpeed(0.0035f / quality.scale, 0.0035f / quality.scale)
                     .build(Manipulator.Mode.ORBIT);
             texture = new TextureView(getContext());
             texture.setOpaque(true);
@@ -206,14 +212,16 @@ final class FirstlightSceneView extends FrameLayout {
                 @Override public void onViewAttachedToWindow(View v) {}
                 @Override public void onViewDetachedFromWindow(View v) { releaseEnvironment(); }
             });
-            addView(texture, new LayoutParams(-1, -1));
+            texture.setLayoutParams(new LayoutParams(-1, -1, Gravity.TOP | Gravity.LEFT));
+            sizeTexture(getWidth(), getHeight());
+            addView(texture);
             surface = new UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK);
             Engine engine = Engine.create(Engine.Backend.OPENGL);
             viewer = new ModelViewer(texture, engine, surface, cameraOrbit);
             configureLight(engine, sky, ambient);
             viewer.loadModelGlb(model);
             if (viewer.getAsset() == null) {
-                fallBack("The 3D model could not load. Showing Arena artwork.");
+                fallBack("The 3D model could not load. Showing " + scene.label + " artwork.");
                 return;
             }
             if (sample != null) observePresentedFrames();
@@ -222,7 +230,7 @@ final class FirstlightSceneView extends FrameLayout {
         } catch (RuntimeException | LinkageError error) {
             if (error instanceof LinkageError) nativeRendererUnavailable = true;
             Log.w(TAG, "Falling back to Firstlight artwork", error);
-            fallBack("The 3D renderer could not start. Showing Arena artwork.");
+            fallBack("The 3D renderer could not start. Showing " + scene.label + " artwork.");
         }
     }
 
@@ -243,8 +251,9 @@ final class FirstlightSceneView extends FrameLayout {
         com.google.android.filament.View view = viewer.getView();
         view.setAntiAliasing(com.google.android.filament.View.AntiAliasing.FXAA);
         com.google.android.filament.View.BloomOptions glow = new com.google.android.filament.View.BloomOptions();
-        glow.enabled = true;
-        glow.resolution = 160;
+        view.setShadowingEnabled(quality.shadows);
+        glow.enabled = quality.bloomResolution > 0;
+        if (glow.enabled) glow.resolution = quality.bloomResolution;
         glow.strength = scene == Scene.ARENA ? 0.21f : 0.16f;
         view.setBloomOptions(glow);
 
@@ -276,6 +285,7 @@ final class FirstlightSceneView extends FrameLayout {
                     cameraConfigured = true;
                 }
             }
+            if (sample != null && sample.hasFrame()) sweepCamera();
             viewer.render(time);
             if (surface.isReadyToRender() && viewer.getProgress() >= 1f && framesAfterLoad < 3) {
                 if (++framesAfterLoad == 3) {
@@ -291,7 +301,7 @@ final class FirstlightSceneView extends FrameLayout {
             if (framesAfterLoad < 3 || dragging || sample != null) requestFrame();
         } catch (RuntimeException | LinkageError error) {
             Log.w(TAG, "Could not render Firstlight geometry", error);
-            fallBack("The 3D renderer could not finish a frame. Showing Arena artwork.");
+            fallBack("The 3D renderer could not finish a frame. Showing " + scene.label + " artwork.");
         }
     }
 
@@ -323,26 +333,47 @@ final class FirstlightSceneView extends FrameLayout {
                 // Count textures consumed by the preview, including when the renderer skips a render callback.
                 if (sample != null && !waitingForScene && getWindowVisibility() == VISIBLE
                         && sample.record(surface.getTimestamp(), System.nanoTime())) {
+                    firstSampleFrame = System.nanoTime();
                     removeCallbacks(loadTimeout);
-                    postDelayed(sampleTimeout, ArenaFrameSample.DURATION_MS);
+                    postDelayed(sampleTimeout, SceneFrameSample.DURATION_MS);
                     performanceListener.onSampling(sample.loadMillis());
                 }
             }
         });
     }
 
+    private void sweepCamera() {
+        int x = texture.getWidth() / 2;
+        int y = texture.getHeight() / 2;
+        if (!sweeping) {
+            cameraOrbit.grabBegin(x, y, false);
+            sweeping = true;
+        }
+        double fraction = (System.nanoTime() - firstSampleFrame) / (SceneFrameSample.DURATION_MS * 1_000_000d);
+        int shift = (int) Math.round(Math.sin(Math.PI * 2 * fraction) * texture.getWidth() * .11);
+        cameraOrbit.grabUpdate(x + shift, y);
+    }
+
     private void finishPerformance() {
         if (sample == null) return;
-        ArenaFrameSample.Result result = sample.finish(System.nanoTime());
-        sample = null;
+        SceneFrameSample.Result result = sample.finish(System.nanoTime());
+        int width = texture.getWidth();
+        int height = texture.getHeight();
+        stopPerformance(null);
         if (result == null) performanceListener.onUnavailable("Too few 3D frames were available to measure.");
-        else performanceListener.onResult(result, texture.getWidth(), texture.getHeight());
+        else performanceListener.onResult(result, width, height);
     }
 
     private void stopPerformance(String message) {
         removeCallbacks(sampleTimeout);
         if (sample == null) return;
         sample = null;
+        if (sweeping && cameraOrbit != null) {
+            cameraOrbit.grabEnd();
+            cameraOrbit.jumpToBookmark(cameraOrbit.getHomeBookmark());
+            requestFrame();
+        }
+        sweeping = false;
         if (message != null) performanceListener.onUnavailable(message);
     }
 
@@ -434,9 +465,38 @@ final class FirstlightSceneView extends FrameLayout {
         }
     }
 
+    private void sizeTexture(int width, int height) {
+        if (texture == null || width <= 0 || height <= 0) return;
+        int renderWidth = quality.renderPixels(width);
+        int renderHeight = quality.renderPixels(height);
+        // Match the Filament buffer to the preset and stretch only its composited 3D layer.
+        texture.setPivotX(0);
+        texture.setPivotY(0);
+        texture.setScaleX(width / (float) renderWidth);
+        texture.setScaleY(height / (float) renderHeight);
+        LayoutParams size = (LayoutParams) texture.getLayoutParams();
+        if (size.width != renderWidth || size.height != renderHeight) {
+            size.width = renderWidth;
+            size.height = renderHeight;
+            texture.setLayoutParams(size);
+        }
+    }
+
     @Override protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
         super.onSizeChanged(width, height, oldWidth, oldHeight);
+        if (sample != null && sample.hasFrame()) {
+            stopPerformance("Preview size changed. Run the test again.");
+        }
+        sizeTexture(width, height);
         requestFrame();
+    }
+
+    private int renderX(float x) {
+        return Math.round(x * texture.getWidth() / Math.max(1, getWidth()));
+    }
+
+    private int renderY(float y) {
+        return Math.round((getHeight() - y) * texture.getHeight() / Math.max(1, getHeight()));
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
@@ -450,14 +510,14 @@ final class FirstlightSceneView extends FrameLayout {
             case MotionEvent.ACTION_MOVE:
                 float dx = event.getX() - touchX;
                 float dy = event.getY() - touchY;
-                int cameraY = Math.round(getHeight() - touchY);
+                int cameraY = renderY(touchY);
                 if (!dragging && Math.abs(dx) > touchSlop && Math.abs(dx) > Math.abs(dy)) {
                     dragging = true;
-                    cameraOrbit.grabBegin(Math.round(touchX), cameraY, false);
+                    cameraOrbit.grabBegin(renderX(touchX), cameraY, false);
                     if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
                 }
                 if (dragging) {
-                    cameraOrbit.grabUpdate(Math.round(event.getX()), cameraY);
+                    cameraOrbit.grabUpdate(renderX(event.getX()), cameraY);
                     requestFrame();
                 }
                 return true;
