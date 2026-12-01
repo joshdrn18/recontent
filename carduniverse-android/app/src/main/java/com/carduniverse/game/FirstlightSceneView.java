@@ -38,9 +38,9 @@ import java.util.concurrent.Executors;
 
 final class FirstlightSceneView extends FrameLayout {
     enum Scene {
-        GATE("gate", "Firstlight Gate", 4.1f, 6.8f, 15.7f, 3.56f, -1.30f, 32f),
+        GATE("gate", "Firstlight Gate", 4.5f, 6.2f, 16.6f, 3.12f, -.3f, 34f),
         ARENA("arena", "Arena", 4.5f, 8.1f, 14.1f, 1.2f, 0f, 31f),
-        TOWER("tower", "Weekly Tower", 6.4f, 7.5f, 17.4f, 4.9f, -1f, 31f);
+        TOWER("tower", "Weekly Tower", 6.7f, 6.8f, 18.9f, 5.45f, -1.15f, 36f);
 
         final String asset;
         final String label;

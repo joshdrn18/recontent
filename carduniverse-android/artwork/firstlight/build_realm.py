@@ -162,7 +162,7 @@ def arch(y, middle, radius, width, stone_mat=TRIM, rotation=0):
         curved_wedge('Bronze inlay',0,y-.35,middle,a+.012,b-.012,radius-.065,radius+.04,.09,BRONZE,rotation)
 
 
-def floor(radius, depth=.5, height=0):
+def floor(radius, depth=.5, height=0, tile_width=.78, tile_depth=.68):
     drum(0,0,height-depth*.52,radius,radius+.11,depth,BASALT,48)
     for i in range(48):
         a=TAU*(i+.5)/48
@@ -170,11 +170,12 @@ def floor(radius, depth=.5, height=0):
               .45,radius*TAU/48*.94,.21,TRIM,.025,a)
     for ix in range(-12,13):
         for iy in range(-10,11):
-            x=(ix+(iy%2)*.5)*.78
-            y=iy*.68
+            x=(ix+(iy%2)*.5)*tile_width
+            y=iy*tile_depth
             if math.hypot(x,y)>radius-.34: continue
             h=rng.uniform(.052,.094)
-            block(x,y,height+h*.05,.763,.661,h,STONE if rng.random()>.12 else BASALT,.018,rng.uniform(-.015,.015))
+            block(x,y,height+h*.05,tile_width-.017,tile_depth-.019,h,
+                  STONE if rng.random()>.12 else BASALT,.018,rng.uniform(-.015,.015))
 
 
 def stairs(y, width, count, step=.27, landing=.43, z=0):
@@ -185,6 +186,7 @@ def stairs(y, width, count, step=.27, landing=.43, z=0):
 
 
 def peaks():
+    distant = LAND if opts.scene == 'arena' else material('Distant ridge', (.071,.097,.138), .98)
     for row,(height,start,end) in enumerate([(10.3,22.,71.),(5.6,14.,31.)]):
         vertices=[]
         count=52 if row==0 else 48
@@ -206,40 +208,121 @@ def peaks():
                 a=r*(count+1)+k
                 b=a+count+1
                 faces.extend([(a,b+1,a+1),(a,b,b+1)])
-        obj=polygon('Surrounding mountains',vertices,faces,LAND)
+        obj=polygon('Surrounding mountains',vertices,faces,distant if row==0 else LAND)
         for p in obj.data.polygons: p.use_smooth=True
 
 
+def foothills():
+    # Seat the masonry on exposed bedrock and join the platform to the mountain slopes.
+    vertices = []
+    sides, rings = 64, 24
+    for ring in range(rings):
+        r = .04 + ring*1.46
+        for k in range(sides):
+            a = TAU*k/sides
+            x, y = r*math.cos(a), r*math.sin(a)
+            drop = min(1, max(0, (r-5.9)/14.5))
+            relief = fractal(Vector((x*.187,y*.187,.71)), .88,2.1,3)
+            z = -.48 - 3.0*drop + relief*min(.94,max(0,(r-5.9)/3.2))
+            vertices.append((x,y,z))
+    faces = []
+    for ring in range(rings-1):
+        for k in range(sides):
+            a, b = ring*sides+k, ring*sides+(k+1)%sides
+            c, d = a+sides, b+sides
+            faces.extend([(a,c,d),(a,d,b)])
+    faces.append(tuple(range(sides)))
+    obj = polygon('Bedrock terrace', vertices, faces, LAND)
+    for face in obj.data.polygons:
+        face.use_smooth = True
+
+
+def rock(x, y, z, width, depth, height, mat=BASALT):
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=1, location=(x,y,z))
+    obj = bpy.context.object
+    turn = rng.uniform(0, TAU)
+    c, s = math.cos(turn), math.sin(turn)
+    for vertex in obj.data.vertices:
+        vx, vy, vz = vertex.co * rng.uniform(.75, 1.2)
+        vertex.co = ((vx*c-vy*s)*width, (vx*s+vy*c)*depth, vz*height)
+    obj.data.update()
+    finish(obj, mat)
+
+
 def gate():
+    iron = material('Weathered gate iron', (.17,.18,.19), .61, .63, 'arena_iron')
     floor(6.65)
-    stairs(-1.95,4.60,5)
-    block(0,.98,.60,6.13,3.21,1.25,BASALT,.09)
-    block(0,.87,1.24,6.04,3.14,.19,TRIM,.06)
+    stairs(-4.52,4.35,7,.18,.46)
+    block(0,.52,.59,6.9,4.25,1.18,BASALT,.08)
+    block(0,.52,1.22,7.02,4.18,.14,TRIM,.037)
+    # The ribs support a deep passage, with a bronze mechanism set back inside.
+    spring = 4.14
     for sign in [-1,1]:
-        pillar(2.52*sign,1.65,4.7,1.32)
-        pillar(4.6*sign,2.52,6.1,1.05,.46)
-        pillar(5.45*sign,3.91,4.8,.52,.39)
-        for i in range(8):
-            z=1.43+i*.49
-            block(sign*(3.39+(i%2)*.1),1.85,z,1.37,1.55,.43,STONE,.06)
-        for i in range(9):
-            if i<6 or i%3!=0:
-                block(sign*(4.94+(i%2)*.16),3.13,1.+i*.49,1.5,1.13,.42,STONE,.045)
-        lantern(sign*3.1,.22,2.72)
-        for i in range(3):
-            block(sign*(3.45+i*.53),-1.15+i*.73,.28,.60,.84,rng.uniform(.18,.41),BASALT,.05,.33*i)
-    arch(1.65,4.55,2.18,.76)
-    for i in range(28):
-        a=TAU*i/28
-        curved_wedge('Aether ring',0,1.28,4.13,a+.008,a+TAU/28-.008,1.69,1.75,.06,TEAL)
-        curved_wedge('Engraved mechanism',0,1.36,4.13,a+.027,a+TAU/28-.024,1.76,1.91,.18,BRONZE)
-    # Black viewing recess provides a consistent silhouette against the sky.
-    drum(0,1.56,4.13,1.67,1.67,.13,VESSEL,48).rotation_euler.x=math.pi/2
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=8, location=(0,1.30,4.15),scale=(.41,.18,.64))
-    finish(bpy.context.object,TEAL)
-    for x,y in [(-5.2,-2.15),(5.2,-2.15),(-5.98,1.8),(5.98,1.8)]:
-        drum(x,y,.18,.31,.37,.31,TRIM,10)
-        lantern(x,y,.31,True)
+        x = 2.57*sign
+        for y in [.10, 1.60]:
+            block(x,y,1.52,1.47,1.44,.45,TRIM,.065)
+            for course in range(6):
+                w = 1.29 if course % 2 == 0 else 1.21
+                block(x,y,1.88+course*.37,w,1.35,.35,STONE,.038)
+                block(x-sign*.59,y-.55,1.88+course*.37,.22,.27,.31,TRIM,.025)
+            block(x,y,4.05,1.53,1.49,.22,TRIM,.058)
+        # Lower walls carry the weight outward into the rock.
+        for course, count in enumerate([4,4,4,3,3,2,2]):
+            for j in range(count):
+                x = sign*(3.16+j*.70+(course%2)*.12)
+                y = 1.12+j*.38
+                block(x,y,.98+course*.48,.72,1.43,.46,
+                      TRIM if course == 6-j else STONE,.041,sign*.20)
+        for j, (y, z, w) in enumerate([(1.13,1.12,1.48),(1.47,2.05,1.26),(1.80,2.74,1.03)]):
+            block(sign*4.71,y,z,w,1.49,.72,BASALT,.077,sign*.18)
+            if j < 2:
+                block(sign*4.72,y-.03,z+.38,w+.08,1.55,.15,TRIM,.026,sign*.18)
+        x = sign*3.31
+        block(x,-.89,1.39,.76,.77,.22,TRIM,.044)
+        block(x,-.89,1.67,.62,.60,.47,STONE,.045)
+        lantern(x,-.89,1.92)
+
+    for i in range(21):
+        a = math.pi*i/21
+        b = math.pi*(i+1)/21
+        curved_wedge('Vault block',0,.80,spring,a+.006,b-.006,2.02,2.69,2.50,
+                     TRIM if i%3 == 1 else STONE)
+        curved_wedge('Outer voussoir',0,-.48,spring,a+.008,b-.008,2.64,2.91,.24,TRIM)
+        curved_wedge('Inner moulding',0,-.50,spring,a+.010,b-.010,1.98,2.08,.20,TRIM)
+        curved_wedge('Rear arch',0,2.11,spring,a+.009,b-.009,2.01,2.72,.23,TRIM)
+    block(0,-.53,6.56,.35,.25,.47,BRONZE,.04)
+    rhombus = [(0,-.68,6.78),(-.12,-.68,6.56),(0,-.68,6.34),(.12,-.68,6.56)]
+    polygon('Keystone seal',rhombus,[(0,1,2,3)],iron)
+
+    center = 3.18
+    drum(0,1.27,center,1.90,1.90,.33,iron,48,.014).rotation_euler.x=math.pi/2
+    for i in range(32):
+        a = TAU*i/32
+        b = TAU*(i+1)/32
+        curved_wedge('Gate bezel',0,1.04,center,a+.011,b-.011,1.59,1.93,.24,BRONZE)
+        curved_wedge('Recessed Aether',0,.93,center,a+.021,b-.021,1.54,1.585,.013,TEAL)
+        if i%4 == 0:
+            curved_wedge('Gate locking lug',0,.80,center,a+.028,b-.028,1.36,1.94,.20,iron)
+            curved_wedge('Locking lug inlay',0,.69,center,a+.069,a+.13,1.44,1.81,.026,BRONZE)
+    for i in range(8):
+        a = TAU*i/8
+        b = TAU*(i+1)/8
+        curved_wedge('Blackened gate plate',0,1.08,center,a+.015,b-.015,.34,1.52,.10,iron)
+        curved_wedge('Recessed door engraving',0,1.012,center,a+.04,b-.04,.99,1.015,.012,BRONZE)
+    polygon('Aether key',[(0,.85,3.90),(-.21,.85,center),(0,.85,2.49),
+                          (.21,.85,center),(0,.69,center),(0,.94,center)],
+            [(4,1,0),(4,2,1),(4,3,2),(4,0,3),(5,0,1),(5,1,2),(5,2,3),(5,3,0)],TEAL)
+
+    for sign in [-1,1]:
+        for i in range(24):
+            x = sign*rng.uniform(3.06,6.10)
+            y = rng.uniform(-4.4,4.8)
+            if math.hypot(x,y) < 6.45:
+                scale = rng.uniform(.11,.46)
+                rock(x,y,.035,scale*1.4,scale,.06+scale*.42,STONE if i%3 == 0 else BASALT)
+        for x,y in [(sign*5.46,-2.9),(sign*4.87,3.82)]:
+            drum(x,y,.19,.31,.44,.38,TRIM,10)
+            lantern(x,y,.38,True)
 
 
 def arena():
@@ -299,31 +382,116 @@ def arena():
         pillar(pier,6.13,2.81,radius=.40)
 
 
+def octagonal_section(name, center_y, bottom, top, lower_radius, upper_radius, mat, joint=0):
+    angles = [TAU*(i+.5)/8 for i in range(8)]
+    ring = [(math.cos(a),math.sin(a)) for a in angles]
+    vertices = [(x*r,center_y+y*r,z) for z,r in [(bottom,lower_radius),(top,upper_radius)] for x,y in ring]
+    faces = [tuple(reversed(range(8))),tuple(range(8,16))]
+    faces.extend((i,(i+1)%8,8+(i+1)%8,8+i) for i in range(8))
+    obj = polygon(name,vertices,faces,mat)
+    if joint:
+        bevel = obj.modifiers.new('Stone edge', 'BEVEL')
+        bevel.width = joint
+        bevel.segments = 1
+    return obj
+
+
+def wall_block(angle, center_y, distance, tangent, z, width, depth, height, mat, bevel=.025):
+    c, s = math.cos(angle), math.sin(angle)
+    block(c*distance-s*tangent,center_y+s*distance+c*tangent,z,width,depth,height,mat,bevel,angle+math.pi/2)
+
+
 def tower():
-    floor(5.8)
-    for level in range(6):
-        z=level*1.15
-        radius=2.96-level*.23
-        for offset, step, mat in [(.1,0,TRIM),(.57,-.14,STONE),(1.03,.05,BRONZE)]:
-            drum(0,1.8,z+offset,radius+step,radius+step,.26 if offset!=.57 else .72,mat,12)
-        for i in range(10):
-            a=i*TAU/10
-            x,y=radius*math.cos(a),1.8+radius*math.sin(a)
-            block(x,y,z+.57,.37,.45,.91, TRIM if i%2==0 else BASALT,.035,a)
-            if i%2==0 and level%2==0: lantern(x,y,z+1.05,level%3==0)
-    stairs(-3.12,3.12,5)
-    for x in [-1.65,1.65]:
-        pillar(x,-.24,2.91,1.25,.27)
-        lantern(x,-.42,4.10,True)
-    arch(-.25,3.18,1.22,.36)
-    for i in range(14):
-        a=TAU*i/14
-        block(1.97*math.cos(a),1.8+1.97*math.sin(a),7.16,.33,.35,.84,TRIM,.03,a)
-    for z,r in [(7.42,1.77),(7.8,1.62),(8.08,1.38)]:
-        drum(0,1.8,z,r,r+.05,.35,STONE,12,.04)
-    drum(0,1.8,8.63,.93,1.41,.67,BRONZE,10,.03)
-    drum(0,1.8,9.25,.27,.83,.58,BRONZE,10,.03)
-    drum(0,1.8,9.74,.035,.32,.50,TEAL,10,.02)
+    slate = material('Tower slate', (.21,.23,.24), .83, texture='arena_slate')
+    copper = material('Weather-darkened copper', (.35,.22,.12), .55, .61, 'bronze', normal_scale=.43)
+    window = material('Window mullions', (.17,.15,.11), .67, .44, 'arena_iron')
+    honey = material('Tower window light', (.91,.41,.12), .48, emission=.94)
+    center_y = 1.15
+    floor(6.04, tile_width=.98, tile_depth=.84)
+    octagonal_section('Fortress footing',center_y,.02,.37,3.94,3.72,BASALT,.048)
+    octagonal_section('Foundation coping',center_y,.37,.52,3.79,3.80,TRIM,.023)
+    octagonal_section('Recessed tower wall',center_y,.46,7.94,3.10,1.70,BASALT,.02)
+    for base, top, lower, upper, course_count in [
+            (.53,2.28,3.52,3.26,5),(2.42,4.32,3.16,2.82,5),
+            (4.49,6.34,2.71,2.37,5),(6.53,7.97,2.30,2.13,4)]:
+        step = (top-base)/course_count
+        for n in range(8):
+            angle = TAU*n/8
+            glazed = n != 6 or base > 1.0
+            width = .62 if base < 4 else .49
+            back = upper*math.cos(math.pi/8)-.08
+            if glazed:
+                opening_height = top-base-step
+                midpoint = top-opening_height*.5
+                wall_block(angle,center_y,back,0,midpoint,width+.07,.08,opening_height,honey,.016)
+                wall_block(angle,center_y,back+.06,0,midpoint,.058,.08,opening_height,window,.006)
+                wall_block(angle,center_y,back+.07,0,midpoint,width+.07,.07,.052,window,.006)
+            else:
+                wall_block(angle,center_y,back,0,(base+top)*.5,1.42,.11,top-base,slate,.018)
+            for row in range(course_count):
+                z = base+step*(row+.5)
+                r = lower+(upper-lower)*(row+.5)/course_count
+                distance = r*math.cos(math.pi/8)
+                span = 2*r*math.sin(math.pi/8)-.034
+                opening = width if row >= 1 else 0
+                if not glazed:
+                    opening = {0:1.37,1:1.37,2:1.37,3:1.22,4:.94}[row]
+                elif row == course_count-1:
+                    opening *= .71
+                if opening:
+                    cheek = (span-opening)*.5
+                    for side in [-1,1]:
+                        offset = side*(opening+cheek)*.5
+                        wall_block(angle,center_y,distance,offset,z,cheek-.022,.34,step-.024,
+                                   TRIM if row == course_count-1 else STONE)
+                        if glazed and row == course_count-1:
+                            wall_block(angle,center_y,distance+.015,offset-side*(cheek*.5-.042),
+                                       z,.106,.40,step-.021,TRIM,.018)
+                else:
+                    split = span*(.39 if row%2 else .58)
+                    wall_block(angle,center_y,distance,(split-span)*.5,z,split-.018,.34,step-.023,STONE)
+                    wall_block(angle,center_y,distance,split*.5,z,span-split-.018,.34,step-.023,STONE)
+        octagonal_section('Projecting string course',center_y,top,top+.075,upper+.26,upper+.22,TRIM,.018)
+        octagonal_section('Weathering course',center_y,top+.075,top+.17,upper+.23,upper+.13,slate,.025)
+
+    # Ribbed buttresses and landings make the taper read as a load-bearing structure.
+    for n in range(8):
+        a = TAU*(n+.5)/8
+        for z,r,w,h in [(.43,3.82,.87,.59),(1.10,3.62,.79,.76),(1.82,3.39,.75,.72),
+                        (2.62,3.19,.65,.87),(3.45,2.99,.59,.78),(4.13,2.76,.56,.63),
+                        (4.73,2.63,.49,.56),(5.31,2.48,.46,.61),(5.88,2.27,.42,.51)]:
+            wall_block(a,center_y,r,0,z,w,.73,h,STONE,.053)
+        wall_block(a,center_y,2.27,0,6.18,.55,.69,.19,TRIM,.042)
+    stairs(-4.02,2.83,5,.12,.46)
+    for sign in [-1,1]:
+        block(sign*1.78,-2.05,.31,.64,2.04,.60,STONE,.055)
+        block(sign*1.78,-2.05,.65,.72,2.12,.14,TRIM,.035)
+        block(sign*1.19,-2.62,.49,.48,.52,.71,STONE,.044)
+        lantern(sign*1.19,-2.62,.83)
+    arch(-2.04,1.49,.68,.24)
+    for z,r,w in [(8.14,2.36,.62),(8.35,2.28,.47),(8.58,2.02,.29)]:
+        for n in range(8):
+            a = TAU*n/8
+            wall_block(a,center_y,r,0,z,w,.44,.32,TRIM,.035)
+    octagonal_section('Tower crown eaves',center_y,8.26,8.47,2.44,2.35,slate,.04)
+    octagonal_section('Copper roof',center_y,8.47,9.34,2.35,1.29,copper)
+    octagonal_section('Copper spire',center_y,9.34,10.54,1.29,.12,copper)
+    for n in range(8):
+        a = TAU*(n+.5)/8
+        vertices = [(r*math.cos(a)-t*math.sin(a),center_y+r*math.sin(a)+t*math.cos(a),z)
+                    for r,z in [(2.37,8.49),(1.31,9.35),(.15,10.53)] for t in [-.035,.035]]
+        polygon('Copper standing seam',vertices,[(0,1,3,2),(2,3,5,4),(2,3,1,0),(4,5,3,2)],BRONZE)
+    drum(0,center_y,10.63,.094,.135,.28,BRONZE,10,.013)
+    drum(0,center_y,10.82,.065,.086,.18,TEAL,10,.009)
+
+    for n in range(36):
+        a = TAU*n/36+rng.uniform(-.03,.03)
+        r = rng.uniform(4.66,5.94)
+        x,y = r*math.cos(a),r*math.sin(a)
+        if y < -1 and abs(x) < 2.2:
+            continue
+        scale = rng.uniform(.16,.52)
+        rock(x,y,.014,scale*1.36,scale,scale*.6,slate if n%3 == 0 else BASALT)
 
 
 def merge_geometry():
@@ -342,6 +510,8 @@ def merge_geometry():
         bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
 
 peaks()
+if opts.scene != 'arena':
+    foothills()
 {'gate':gate,'arena':arena,'tower':tower}[opts.scene]()
 merge_geometry()
 bpy.ops.export_scene.gltf(filepath=str(opts.output/(opts.scene+'.glb')), export_format='GLB',
@@ -374,18 +544,21 @@ lamp=bpy.data.objects.new('Moonlight',fill)
 bpy.context.collection.objects.link(lamp)
 lamp.location=(5,-4,11)
 lamp.rotation_euler=(Vector((0,0,2))-lamp.location).to_track_quat('-Z','Y').to_euler()
-cpos,target,lens={'gate':((4.1,-15.7,6.8),(0,1.30,3.56),32),
+cpos,target,lens={'gate':((4.5,-16.6,6.2),(0,.3,3.12),34),
                   'arena':((4.5,-14.1,8.1),(0,0,1.2),31),
-                  'tower':((6.4,-17.4,7.5),(0,1.0,4.9),31)}[opts.scene]
+                  'tower':((6.7,-18.9,6.8),(0,1.15,5.45),36)}[opts.scene]
 camera=bpy.data.objects.new('Camera',bpy.data.cameras.new('Camera'))
 bpy.context.collection.objects.link(camera)
 camera.location=cpos
 camera.rotation_euler=(Vector(target)-camera.location).to_track_quat('-Z','Y').to_euler()
 camera.data.lens=lens
+if opts.scene != 'arena':
+    camera.data.sensor_fit = 'VERTICAL'
+    camera.data.sensor_height = 24
 scene.camera=camera
 scene.render.engine='CYCLES'
 scene.cycles.samples=36
-scene.cycles.use_denoising=False
+scene.cycles.use_denoising = False
 scene.view_settings.view_transform='AgX'
 scene.use_nodes=True
 nodes=scene.node_tree.nodes
@@ -396,8 +569,9 @@ glare.glare_type='FOG_GLOW'
 glare.threshold=1.3
 scene.node_tree.links.new(layers.outputs['Image'],glare.inputs['Image'])
 scene.node_tree.links.new(glare.outputs['Image'],nodes.new('CompositorNodeComposite').inputs['Image'])
-scene.render.resolution_x=936
-scene.render.resolution_y=466
+scene.render.resolution_x, scene.render.resolution_y = {
+    'gate': (1312, 432), 'arena': (936, 466), 'tower': (1472, 416),
+}[opts.scene]
 scene.render.threads_mode='FIXED'
 scene.render.threads=3
 scene.render.filepath=str(opts.output/(opts.scene+'.png'))
