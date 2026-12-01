@@ -151,7 +151,14 @@ public final class MainActivity extends Activity {
     private JSONObject arenaStatus;
     private int arenaStatusGeneration;
     private boolean arenaQueueInFlight;
-    private boolean arenaMoveInFlight;
+    private int arenaPollingGeneration = -1;
+    private ArenaBattleStage arenaBoard;
+    private LinearLayout arenaTurnPanel;
+    private String arenaTurnKey;
+    private String pendingArenaCollector = "";
+    private ArenaMove pendingArenaMove;
+    private ArenaMove sendingArenaMove;
+    private long arenaMoveRetryAt;
     private final Runnable arenaStatusTick = this::pollArenaStatus;
 
     private final Runnable chatRefreshTick = new Runnable() {
@@ -852,6 +859,7 @@ public final class MainActivity extends Activity {
         ui.removeCallbacks(chatRefreshTick);
         stopArenaStatusCheck();
         arenaStatus = null;
+        clearArenaBoard();
         activeTab = tab;
         int request = ++activePageRequest;
         refreshNav();
@@ -2376,23 +2384,46 @@ public final class MainActivity extends Activity {
     }
 
     private void pollArenaStatus() {
-        if (!arenaVisible || arenaStatus == null || !"arena".equals(activeTab)) return;
+        if (!arenaVisible || arenaStatus == null || !"arena".equals(activeTab)
+                || arenaPollingGeneration == arenaStatusGeneration) return;
         int generation = arenaStatusGeneration;
+        arenaPollingGeneration = generation;
+        ui.removeCallbacks(arenaStatusTick);
         api.get("/api/arena", result -> ui.post(() -> {
+            if (arenaPollingGeneration == generation) arenaPollingGeneration = -1;
             if (!arenaVisible || generation != arenaStatusGeneration || arenaStatus == null ||
-                    !"arena".equals(activeTab) || isFinishing()) return;
-            if (result.ok() && !arenaStatusKey(arenaStatus).equals(arenaStatusKey(result.data))) {
-                content.removeAllViews();
-                renderArena(result.data);
-            } else {
-                scheduleArenaStatusCheck();
-            }
+                    !"arena".equals(activeTab) || isFinishing() || isDestroyed()) return;
+            if (result.ok()) renderArena(result.data);
+            else scheduleArenaStatusCheck();
         }));
     }
 
+    private void clearArenaBoard() {
+        arenaBoard = null;
+        arenaTurnPanel = null;
+        arenaTurnKey = null;
+    }
+
     private void renderArena(JSONObject data) {
+        JSONObject previous = arenaStatus;
         arenaStatus = data;
+        JSONObject match = data.optJSONObject("activeMatch");
+        if (arenaBoard != null && arenaBoard.getParent() == content && match != null
+                && arenaBoard.matchId.equals(match.optString("match_id"))
+                && !data.optBoolean("rankedHidden") && !isAdminAccount()) {
+            arenaBoard.update(match);
+            refreshArenaTurnControls();
+        } else if (previous == null || match != null
+                || !arenaStatusKey(previous).equals(arenaStatusKey(data))) {
+            content.removeAllViews();
+            clearArenaBoard();
+            renderArenaScreen(data);
+        }
+        reconcileArenaMove(data);
         scheduleArenaStatusCheck();
+    }
+
+    private void renderArenaScreen(JSONObject data) {
         JSONObject currentMatch=data.optJSONObject("activeMatch");
         if(currentMatch==null){
             addArenaHeader(data);
@@ -2463,35 +2494,15 @@ if (isAdminAccount() || data.optBoolean("rankedHidden")) {
         if (active != null) {
             LinearLayout.LayoutParams stageSize = rowParams();
             stageSize.height = dp(214);
-            content.addView(createArenaBattleStage(active), stageSize);
-            String myMove = active.isNull("myMove")?"":active.optString("myMove", "");
-            if (myMove.isEmpty()) {
-                content.addView(createArenaMoveHand(active), rowParams());
-            } else {
-                LinearLayout status = sectionPanel();
-                status.setOrientation(LinearLayout.HORIZONTAL);
-                status.setGravity(Gravity.CENTER_VERTICAL);
-                status.addView(text("YOUR MOVE", 8, GOLD, true));
-                TextView move = text(myMove.toUpperCase(java.util.Locale.ROOT), 12, GOLD_BRIGHT, true);
-                move.setPadding(dp(8), dp(4), dp(8), dp(4));
-                move.setBackground(gradient(Color.rgb(36, 46, 31), Color.rgb(23, 34, 27),
-                        GOLD, dp(7)));
-                LinearLayout.LayoutParams moveParams = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                moveParams.leftMargin = dp(10);
-                status.addView(move, moveParams);
-                TextView wait = text(active.optBoolean("opponentSubmitted")
-                        ? "OPPONENT MOVE RECEIVED · RESOLVING"
-                        : "WAITING FOR OPPONENT", 8, MUTED, true);
-                wait.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-                status.addView(wait, new LinearLayout.LayoutParams(0,
-                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                content.addView(status, rowParams());
-            }
-            addPhase16ReconnectTimer(active);
-            TextView refresh = button("↻ REFRESH MATCH", false);
-            refresh.setOnClickListener(v -> renderTab("arena"));
-            content.addView(refresh, new LinearLayout.LayoutParams(dp(170), dp(35)));
+            arenaBoard = new ArenaBattleStage(active);
+            content.addView(arenaBoard, stageSize);
+            arenaTurnPanel = new LinearLayout(this);
+            arenaTurnPanel.setOrientation(LinearLayout.VERTICAL);
+            content.addView(arenaTurnPanel, rowParams());
+            refreshArenaTurnControls();
+            TextView refresh = button("↻ SYNC MATCH", false);
+            refresh.setOnClickListener(v -> pollArenaStatus());
+            content.addView(refresh, new LinearLayout.LayoutParams(dp(155), dp(40)));
         } else if (queue != null) {
             LinearLayout waiting = sectionPanel();
             waiting.setGravity(Gravity.CENTER);
@@ -2650,30 +2661,40 @@ if (isAdminAccount() || data.optBoolean("rankedHidden")) {
     }
 
 
-    private LinearLayout createArenaLifeStrip(String name, long hp, long maxHp, int accent) {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(9), dp(7), dp(9), dp(7));
-        box.setBackground(gradient(0xee18272c, 0xf20a1419, LINE, dp(10)));
-        LinearLayout label = new LinearLayout(this);
-        label.setGravity(Gravity.CENTER_VERTICAL);
-        TextView player = text(name, 11, TEXT, true);
-        player.setSingleLine(true);
-        player.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        label.addView(player, new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView value = text(formatNumber(hp) + "/" + formatNumber(maxHp) + " HP", 9, accent, true);
-        value.setPadding(dp(3), 0, 0, 0);
-        label.addView(value);
-        box.addView(label);
-        ProgressBar bar = new RealmMeter(this);
-        bar.setMax(100);
-        bar.setProgress((int) Math.max(0, Math.min(100, Math.round(hp * 100d / maxHp))));
-        bar.setProgressTintList(android.content.res.ColorStateList.valueOf(accent));
-        bar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        LinearLayout.LayoutParams trackSize = new LinearLayout.LayoutParams(-1, dp(5));
-        trackSize.topMargin = dp(5);
-        box.addView(bar, trackSize);
-        return box;
+    private final class ArenaLifeStrip extends LinearLayout {
+        final TextView player;
+        final TextView value;
+        final ProgressBar bar;
+
+        ArenaLifeStrip(int accent) {
+            super(MainActivity.this);
+            setOrientation(LinearLayout.VERTICAL);
+            setPadding(dp(9), dp(7), dp(9), dp(7));
+            setBackground(gradient(0xee18272c, 0xf20a1419, LINE, dp(10)));
+            LinearLayout label = new LinearLayout(MainActivity.this);
+            label.setGravity(Gravity.CENTER_VERTICAL);
+            player = text("", 11, TEXT, true);
+            player.setSingleLine(true);
+            player.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            label.addView(player, new LinearLayout.LayoutParams(0, -2, 1f));
+            value = text("", 9, accent, true);
+            value.setPadding(dp(3), 0, 0, 0);
+            label.addView(value);
+            addView(label);
+            bar = new RealmMeter(MainActivity.this);
+            bar.setMax(100);
+            bar.setProgressTintList(android.content.res.ColorStateList.valueOf(accent));
+            bar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            LinearLayout.LayoutParams track = new LinearLayout.LayoutParams(-1, dp(5));
+            track.topMargin = dp(5);
+            addView(bar, track);
+        }
+
+        void update(String name, long hp, long maxHp) {
+            player.setText(name);
+            value.setText(formatNumber(hp) + "/" + formatNumber(maxHp) + " HP");
+            bar.setProgress((int) Math.max(0, Math.min(100, Math.round(hp * 100d / maxHp))));
+        }
     }
 
     private HorizontalScrollView createArenaCardRow(JSONObject match, boolean playerSide, int accent) {
@@ -2725,67 +2746,147 @@ if (isAdminAccount() || data.optBoolean("rankedHidden")) {
         return scroll;
     }
 
-    private FrameLayout createArenaBattleStage(JSONObject active) {
-        FrameLayout stage = new FrameLayout(this);
-        stage.setBackground(gradient(PANEL_LIGHT, BG, LINE, dp(15)));
-        stage.setClipToOutline(true);
-        stage.addView(new FirstlightSceneView(this, FirstlightSceneView.Scene.ARENA,
-                scene3dEnabled, reduceMotionEnabled, false), new FrameLayout.LayoutParams(-1, -1));
-        View shade = new View(this);
-        shade.setBackground(gradient(0xa10a1519, 0x710a1519, Color.TRANSPARENT, 0));
-        stage.addView(shade, new FrameLayout.LayoutParams(-1, -1));
+    private final class ArenaBattleStage extends FrameLayout {
+        final String matchId;
+        final TextView mode;
+        final TextView clock;
+        final TextView turn;
+        final ArenaLifeStrip playerLife;
+        final ArenaLifeStrip rivalLife;
+        private long deadline;
+        private final Runnable tick = this::refreshClock;
 
-        LinearLayout table = new LinearLayout(this);
-        table.setOrientation(LinearLayout.VERTICAL);
-        table.setPadding(dp(10), dp(8), dp(10), dp(9));
-        LinearLayout status = new LinearLayout(this);
-        status.setGravity(Gravity.CENTER_VERTICAL);
-        String difficulty = active.optString("betaAiDifficulty", "");
-        String mode = active.optBoolean("betaRanked")
-                ? "Ranked · AI" + (difficulty.isEmpty() ? "" : " · " + betaAiDifficulty(difficulty))
-                : humanize(active.optString("mode", "CASUAL"));
-        String rivalName = active.optString("opponentName", "Opponent")
-                + (active.optBoolean("opponentIsBot") && !active.optBoolean("betaRanked") ? " · AI" : "");
-        status.addView(text(mode, 10, GOLD_BRIGHT, true), new LinearLayout.LayoutParams(0, -2, 1f));
-        status.addView(text("TURN " + active.optInt("current_turn", 1), 10, TEXT, true));
-        table.addView(status);
-        addGap(table, 6);
+        ArenaBattleStage(JSONObject match) {
+            super(MainActivity.this);
+            matchId = match.optString("match_id");
+            setBackground(gradient(PANEL_LIGHT, BG, LINE, dp(15)));
+            setClipToOutline(true);
+            addView(new FirstlightSceneView(MainActivity.this, FirstlightSceneView.Scene.ARENA,
+                    scene3dEnabled, reduceMotionEnabled, false), new FrameLayout.LayoutParams(-1, -1));
+            View shade = new View(MainActivity.this);
+            shade.setBackground(gradient(0xa10a1519, 0x710a1519, Color.TRANSPARENT, 0));
+            addView(shade, new FrameLayout.LayoutParams(-1, -1));
 
-        LinearLayout sides = new LinearLayout(this);
-        LinearLayout player = new LinearLayout(this);
-        player.setOrientation(LinearLayout.VERTICAL);
-        String playerName = me == null ? "You" : me.optString("display_name", "You");
-        player.addView(createArenaLifeStrip(playerName, active.optLong("myHp"),
-                Math.max(1, active.optLong("myMaxHp", 100)), GREEN));
-        HorizontalScrollView ourCards = createArenaCardRow(active, true, GREEN);
-        player.addView(ourCards, new LinearLayout.LayoutParams(-1, dp(135)));
-        sides.addView(player, new LinearLayout.LayoutParams(0, -2, 1f));
+            LinearLayout table = new LinearLayout(MainActivity.this);
+            table.setOrientation(LinearLayout.VERTICAL);
+            table.setPadding(dp(10), dp(8), dp(10), dp(9));
+            LinearLayout status = new LinearLayout(MainActivity.this);
+            status.setGravity(Gravity.CENTER_VERTICAL);
+            mode = text("", 10, GOLD_BRIGHT, true);
+            mode.setSingleLine(true);
+            mode.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            status.addView(mode, new LinearLayout.LayoutParams(0, -2, 1f));
+            clock = text("", 10, CYAN, true);
+            clock.setTypeface(Typeface.MONOSPACE);
+            clock.setPadding(dp(4), 0, dp(8), 0);
+            status.addView(clock);
+            turn = text("", 10, TEXT, true);
+            status.addView(turn);
+            table.addView(status);
+            addGap(table, 6);
 
-        LinearLayout rival = new LinearLayout(this);
-        rival.setOrientation(LinearLayout.VERTICAL);
-        rival.addView(createArenaLifeStrip(rivalName, active.optLong("opponentHp"),
-                Math.max(1, active.optLong("opponentMaxHp", 100)), RED));
-        rival.addView(createArenaCardRow(active, false, RED), new LinearLayout.LayoutParams(-1, dp(135)));
-        LinearLayout.LayoutParams rivalSize = new LinearLayout.LayoutParams(0, -2, 1f);
-        rivalSize.leftMargin = dp(8);
-        sides.addView(rival, rivalSize);
-        table.addView(sides);
-        stage.addView(table, new FrameLayout.LayoutParams(-1, -2));
+            LinearLayout sides = new LinearLayout(MainActivity.this);
+            LinearLayout player = new LinearLayout(MainActivity.this);
+            player.setOrientation(LinearLayout.VERTICAL);
+            playerLife = new ArenaLifeStrip(GREEN);
+            player.addView(playerLife);
+            HorizontalScrollView ourCards = createArenaCardRow(match, true, GREEN);
+            player.addView(ourCards, new LinearLayout.LayoutParams(-1, dp(135)));
+            sides.addView(player, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        if (arenaLeaderCard == null) {
-            api.get("/api/formation", result -> ui.post(() -> {
-                if (!result.ok() || stage.getParent() == null || !(ourCards.getTag() instanceof LinearLayout)) return;
-                JSONObject card = firstFormationCard(result.data);
-                if (card == null) return;
-                arenaLeaderCard = card;
-                LinearLayout row = (LinearLayout) ourCards.getTag();
-                row.removeAllViews();
-                ArenaCardFace face = new ArenaCardFace(GREEN);
-                face.bind(card, "", "");
-                row.addView(face.root, new LinearLayout.LayoutParams(dp(91), dp(124)));
-            }));
+            LinearLayout rival = new LinearLayout(MainActivity.this);
+            rival.setOrientation(LinearLayout.VERTICAL);
+            rivalLife = new ArenaLifeStrip(RED);
+            rival.addView(rivalLife);
+            rival.addView(createArenaCardRow(match, false, RED), new LinearLayout.LayoutParams(-1, dp(135)));
+            LinearLayout.LayoutParams rivalSize = new LinearLayout.LayoutParams(0, -2, 1f);
+            rivalSize.leftMargin = dp(8);
+            sides.addView(rival, rivalSize);
+            table.addView(sides);
+            addView(table, new FrameLayout.LayoutParams(-1, -2));
+            update(match);
+
+            if (arenaLeaderCard == null && api != null) {
+                api.get("/api/formation", result -> ui.post(() -> {
+                    if (!result.ok() || arenaBoard != this || getParent() == null) return;
+                    JSONObject card = firstFormationCard(result.data);
+                    if (card == null) return;
+                    arenaLeaderCard = card;
+                    LinearLayout row = (LinearLayout) ourCards.getTag();
+                    row.removeAllViews();
+                    ArenaCardFace face = new ArenaCardFace(GREEN);
+                    face.bind(card, "", "");
+                    row.addView(face.root, new LinearLayout.LayoutParams(dp(91), dp(124)));
+                }));
+            }
         }
-        return stage;
+
+        void update(JSONObject match) {
+            String difficulty = match.optString("betaAiDifficulty", "");
+            mode.setText(match.optBoolean("betaRanked")
+                    ? "Ranked · AI" + (difficulty.isEmpty() ? "" : " · " + betaAiDifficulty(difficulty))
+                    : humanize(match.optString("mode", "CASUAL")));
+            turn.setText("TURN " + match.optInt("current_turn", 1));
+            playerLife.update(me == null ? "You" : me.optString("display_name", "You"),
+                    match.optLong("myHp"), Math.max(1, match.optLong("myMaxHp", 100)));
+            String rivalName = match.optString("opponentName", "Opponent")
+                    + (match.optBoolean("opponentIsBot") && !match.optBoolean("betaRanked") ? " · AI" : "");
+            rivalLife.update(rivalName, match.optLong("opponentHp"),
+                    Math.max(1, match.optLong("opponentMaxHp", 100)));
+            deadline = android.os.SystemClock.elapsedRealtime()
+                    + Math.max(0, match.optInt("reconnect_seconds", 180)) * 1000L;
+            refreshClock();
+        }
+
+        private void refreshClock() {
+            removeCallbacks(tick);
+            long remaining = Math.max(0, (deadline - android.os.SystemClock.elapsedRealtime() + 999L) / 1000L);
+            clock.setText(String.format(java.util.Locale.ROOT, "%02d:%02d", remaining / 60, remaining % 60));
+            clock.setContentDescription("Time left for this turn " + remaining + " seconds");
+            if (remaining > 0 && isAttachedToWindow() && getWindowVisibility() == VISIBLE) {
+                postDelayed(tick, 1000);
+            }
+        }
+
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            refreshClock();
+        }
+
+        @Override protected void onWindowVisibilityChanged(int visibility) {
+            super.onWindowVisibilityChanged(visibility);
+            if (clock == null) return;
+            if (visibility == VISIBLE) refreshClock();
+            else removeCallbacks(tick);
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            removeCallbacks(tick);
+            super.onDetachedFromWindow();
+        }
+    }
+
+    private void refreshArenaTurnControls() {
+        if (arenaTurnPanel == null || arenaStatus == null) return;
+        JSONObject match = arenaStatus.optJSONObject("activeMatch");
+        if (match == null) return;
+        ArenaMove pending = getPendingArenaMove();
+        boolean recovering = pending != null && pending.appliesTo(match);
+        String key = arenaStatusKey(arenaStatus) + (recovering
+                ? ":" + pending.requestId + ":" + (sendingArenaMove == pending) : "");
+        if (key.equals(arenaTurnKey)) return;
+        arenaTurnKey = key;
+        arenaTurnPanel.removeAllViews();
+        String myMove = match.isNull("myMove") ? "" : match.optString("myMove");
+        if (!recovering && myMove.isEmpty()) {
+            arenaTurnPanel.addView(createArenaMoveHand(match));
+            return;
+        }
+        String move = recovering ? pending.action : myMove;
+        String message = recovering
+                ? (sendingArenaMove == pending ? "Sending your move…" : "Reconnecting · " + humanize(move) + " saved")
+                : (match.optBoolean("opponentSubmitted") ? "Resolving the turn" : "Waiting for opponent");
+        arenaTurnPanel.addView(dataRow("Your move", message, humanize(move)));
     }
 
     private LinearLayout createArenaMoveHand(JSONObject active) {
@@ -8102,40 +8203,104 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
         }));
     }
 
+    private ArenaMove getPendingArenaMove() {
+        String collector = me == null ? "" : me.optString("user_id");
+        if (!collector.equals(pendingArenaCollector)) {
+            pendingArenaCollector = collector;
+            arenaMoveRetryAt = 0;
+            pendingArenaMove = collector.isEmpty() ? null : ArenaMove.restore(
+                    getSharedPreferences("cu_arena", MODE_PRIVATE).getString("move:" + collector, null));
+        }
+        return pendingArenaMove;
+    }
+
+    private void setPendingArenaMove(ArenaMove move) {
+        if (pendingArenaCollector.isEmpty()) return;
+        SharedPreferences.Editor journal = getSharedPreferences("cu_arena", MODE_PRIVATE).edit();
+        String key = "move:" + pendingArenaCollector;
+        journal.putString(key, move.toJson().toString()).apply();
+        pendingArenaMove = move;
+        arenaMoveRetryAt = 0;
+    }
+
+    private void clearPendingArenaMove(ArenaMove move) {
+        SharedPreferences journal = getSharedPreferences("cu_arena", MODE_PRIVATE);
+        String key = "move:" + pendingArenaCollector;
+        ArenaMove saved = ArenaMove.restore(journal.getString(key, null));
+        if (saved != null && move.requestId.equals(saved.requestId)) journal.edit().remove(key).apply();
+        pendingArenaMove = null;
+        arenaMoveRetryAt = 0;
+    }
+
+    private JSONObject arenaRecapFor(JSONObject snapshot, String matchId) {
+        JSONArray recent = snapshot.optJSONArray("recent");
+        if (recent != null) for (int i = 0; i < recent.length(); i++) {
+            JSONObject match = recent.optJSONObject(i);
+            if (match != null && matchId.equals(match.optString("match_id"))) return match;
+        }
+        return null;
+    }
+
+    private void reconcileArenaMove(JSONObject snapshot) {
+        ArenaMove pending = getPendingArenaMove();
+        if (pending == null || sendingArenaMove == pending) return;
+        JSONObject match = snapshot.optJSONObject("activeMatch");
+        if (!pending.appliesTo(match)) {
+            clearPendingArenaMove(pending);
+            refreshArenaTurnControls();
+            JSONObject recap = arenaRecapFor(snapshot, pending.matchId);
+            if (recap != null && arenaVisible && "arena".equals(activeTab)) fetchArenaRecap(recap);
+        } else if (arenaVisible && "arena".equals(activeTab) && !isAdminAccount()
+                && !snapshot.optBoolean("rankedHidden")
+                && android.os.SystemClock.elapsedRealtime() >= arenaMoveRetryAt) {
+            sendArenaMove(pending, true);
+        }
+    }
+
     private void submitArenaMove(String matchId, String move, int turn) {
-        if (matchId == null || matchId.isEmpty() || arenaMoveInFlight) return;
-        String requestId = "arena:" + matchId + ":" + turn + ":" + UUID.randomUUID();
+        if (matchId == null || matchId.isEmpty() || getPendingArenaMove() != null || sendingArenaMove != null) return;
+        ArenaMove action = new ArenaMove(matchId, turn, move,
+                "arena:" + matchId + ":" + turn + ":" + UUID.randomUUID());
+        JSONObject match = arenaStatus == null ? null : arenaStatus.optJSONObject("activeMatch");
+        if (!action.appliesTo(match) || (!match.isNull("myMove") && !match.optString("myMove").isEmpty())) {
+            pollArenaStatus();
+            return;
+        }
+        setPendingArenaMove(action);
+        if (pendingArenaMove == action) sendArenaMove(action, false);
+    }
+
+    private void sendArenaMove(ArenaMove move, boolean recovering) {
         int generation = activePageRequest;
-        arenaMoveInFlight = true;
-        api.postArenaMove("/api/arena/matches/" + Uri.encode(matchId) + "/move",
-                payload("move", move, "turn", turn, "requestId", requestId), result -> ui.post(() -> {
-            arenaMoveInFlight = false;
+        sendingArenaMove = move;
+        refreshArenaTurnControls();
+        api.postArenaMove("/api/arena/matches/" + Uri.encode(move.matchId) + "/move",
+                move.toJson(), !recovering, result -> ui.post(() -> {
+            if (sendingArenaMove == move) sendingArenaMove = null;
+            if (move != getPendingArenaMove()) return;
+            boolean retry = result.status == 0 || result.status == 429 || result.status >= 500;
+            if (retry) arenaMoveRetryAt = android.os.SystemClock.elapsedRealtime() + 10_000;
+            else clearPendingArenaMove(move);
             if (generation != activePageRequest || !"arena".equals(activeTab)
                     || !arenaVisible || isFinishing() || isDestroyed()) return;
             if (!result.ok()) {
-                showResultDialog("Reconnecting to Arena",
-                        "Arena will check the server for your latest turn. " + result.error);
-                renderTab("arena");
+                refreshArenaTurnControls();
+                if (!retry) showResultDialog("Arena move unavailable", result.error);
+                pollArenaStatus();
+                scheduleArenaStatusCheck();
                 return;
             }
-            if (result.data.optBoolean("completed") || result.data.optBoolean("replayed")) {
-                JSONArray recent = result.data.optJSONArray("recent");
-                if (recent != null) for (int i = 0; i < recent.length(); i++) {
-                    JSONObject match = recent.optJSONObject(i);
-                    if (match != null && matchId.equals(match.optString("match_id"))) {
-                        renderTab("arena");
-                        fetchArenaRecap(match);
-                        return;
-                    }
-                }
+
+            renderArena(result.data);
+            JSONObject recap = arenaRecapFor(result.data, move.matchId);
+            if (recap != null) {
+                fetchArenaRecap(recap);
+            } else if (!recovering && !result.data.optBoolean("replayed")) {
+                boolean waiting = result.data.optBoolean("waiting");
+                String message = result.data.optString("message",
+                        waiting ? "Move locked. Waiting for your opponent." : "Match updated.");
+                showArenaMoveEffect(move.action, message, waiting);
             }
-            if (result.data.optBoolean("replayed")) {
-                renderTab("arena");
-                return;
-            }
-            String message = result.data.optString("message",
-                    result.data.optBoolean("waiting") ? "Move locked. Waiting for your opponent." : "Match updated.");
-            showArenaMoveEffect(move, message, result.data.optBoolean("waiting"));
         }));
     }
 
@@ -8190,7 +8355,7 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("⚔  BATTLE EFFECT")
                 .setView(panel)
-                .setPositiveButton("CONTINUE", (d, w) -> renderTab("arena"))
+                .setPositiveButton("CONTINUE", null)
                 .create();
         dialog.setOnShowListener(d -> visual.start(reduceMotionEnabled));
         dialog.show();
@@ -9357,13 +9522,6 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
         TextView close=button("CLOSE",false);close.setOnClickListener(v->dialog.dismiss());shell.addView(close,new LinearLayout.LayoutParams(-1,dp(42)));phase11ShowSheet(dialog,shell,690);
     }
 
-    private void addPhase16ReconnectTimer(JSONObject active){
-        int seconds=active.optInt("reconnect_seconds",180);long deadline=android.os.SystemClock.elapsedRealtime()+Math.max(0,seconds)*1000L;
-        LinearLayout panel=sectionPanel();panel.setBackground(gradient(Color.rgb(30,52,65),PANEL,CYAN,dp(11)));TextView label=text("",12,CYAN,true);panel.addView(label);panel.addView(text("Your HP and turn are saved on the server. Return before the turn deadline. No move is replayed automatically.",10,MUTED,false));
-        TextView resume=button("SYNC / RECONNECT",false);resume.setOnClickListener(v->renderTab("arena"));panel.addView(resume,new LinearLayout.LayoutParams(-1,dp(40)));content.addView(panel,rowParams());
-        Runnable tick=new Runnable(){public void run(){if(!"arena".equals(activeTab)||!label.isAttachedToWindow())return;long remain=Math.max(0,(deadline-android.os.SystemClock.elapsedRealtime()+999)/1000);label.setText(String.format(java.util.Locale.ROOT,"RECONNECT WINDOW  %02d:%02d",remain/60,remain%60));if(remain>0)ui.postDelayed(this,1000);else label.setText("TURN WINDOW EXPIRED  ·  SYNC MATCH");}};label.setText("RECONNECT WINDOW · "+seconds+"s");ui.post(tick);
-    }
-
     private void renderPhase16World(JSONObject data){
         JSONObject event=data.optJSONObject("event");if(event==null){showNotice("No active world event.");return;}
         boolean boss="GLOBAL_BOSS".equals(event.optString("key")),done=event.optBoolean("completed"),claimed=event.optBoolean("claimed");int target=Math.max(1,event.optInt("target")),progress=Math.max(0,event.optInt("progress"));
@@ -9711,6 +9869,9 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
     private void onLogout() {
         stopArenaStatusCheck();
         arenaStatus = null;
+        clearArenaBoard();
+        ArenaMove pending = getPendingArenaMove();
+        if (pending != null) clearPendingArenaMove(pending);
         api.post("/api/auth/logout", new JSONObject(), result -> ui.post(() -> {
             api.clearSession();
             me = null;
