@@ -2,6 +2,9 @@ package com.carduniverse.game;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.text.Editable;
@@ -120,6 +123,7 @@ public final class MainActivity extends Activity {
     private String activeTab = "home";
     private int activePageRequest;
     private int summonHistoryOffset;
+    private boolean summonOpening;
     private String historyMode = "ARENA";
     private int historyOffset;
     private boolean registering = false;
@@ -1607,7 +1611,8 @@ public final class MainActivity extends Activity {
             int perPack = Math.max(1, pack.optInt("cards_per_pack", 1));
             int accent = i % 4 == 0 ? VIOLET : i % 4 == 1 ? CYAN
                     : i % 4 == 2 ? GOLD_BRIGHT : PINK;
-            boolean canOpen = quantity > 0 || unlimited;
+            boolean pending = summonRequests().contains(summonRequestKey(slug));
+            boolean canOpen = quantity > 0 || unlimited || pending;
 
             LinearLayout card = sectionPanel();
             card.setOrientation(LinearLayout.HORIZONTAL);
@@ -1631,8 +1636,9 @@ public final class MainActivity extends Activity {
                     "A sealed selection from the Firstlight Realm."), 8, MUTED, false);
             description.setMaxLines(2);
             info.addView(description);
-            info.addView(text(canOpen ? (unlimited ? "INFINITE SUMMON ACCESS" : "IN STOCK · " + quantity)
-                    : "OUT OF STOCK", 8, GOLD_BRIGHT, true));
+            String stock = pending ? "OPENING PENDING" : unlimited ? "INFINITE SUMMON ACCESS"
+                    : quantity > 0 ? "IN STOCK · " + quantity : "OUT OF STOCK";
+            info.addView(text(stock, 8, GOLD_BRIGHT, true));
             if ("mythic".equals(slug) && pack.has("pity_count"))
                 info.addView(text("MYTHIC PITY · " + pack.optInt("pity_count") + " · VIEW RATES", 8, PINK, true));
             TextView odds = button("RATES & GUARANTEES", false);
@@ -1643,30 +1649,16 @@ public final class MainActivity extends Activity {
             LinearLayout actions = new LinearLayout(this);
             actions.setOrientation(LinearLayout.VERTICAL);
             actions.setGravity(Gravity.CENTER);
-            TextView open = button(canOpen ? "OPEN SEAL" : "LOCKED", canOpen);
+            TextView open = button(pending ? "Resume Opening" : canOpen ? "OPEN SEAL" : "LOCKED", canOpen);
             open.setEnabled(canOpen);
-            open.setOnClickListener(v -> confirmAction("Open " + name + "?",
-                    "One seal will reveal " + perPack + " card" + (perPack == 1 ? "" : "s")
-                            + " and add them to your collection.", () -> {
-                        JSONObject request = new JSONObject();
-                        try { request.put("requestId", newActionId()); } catch (Exception ignored) {}
-                        open.setEnabled(false);
-                        open.setText("OPENING...");
-                        android.app.Dialog openingScene = showSummonOpeningDialog(name);
-                        api.post("/api/packs/" + slug + "/open", request, result -> ui.post(() -> {
-                            if (openingScene.isShowing()) openingScene.dismiss();
-                            open.setEnabled(true);
-                            open.setText("OPEN SEAL");
-                            if (!result.ok()) {
-                                if (sfxEnabled && gameAudio != null) gameAudio.playError();
-                                showResultDialog("Summon failed", result.error);
-                                return;
-                            }
-                            if (sfxEnabled && gameAudio != null) gameAudio.playSuccess();
-                            if ("summon".equals(activeTab)) renderTab("summon");
-                            showPackRevealDialog(result.data.optJSONArray("cards"));
-                        }));
-                    }));
+            open.setOnClickListener(v -> {
+                boolean resuming = summonRequests().contains(summonRequestKey(slug));
+                String titleText = resuming ? "Resume " + name + "?" : "Open " + name + "?";
+                String message = resuming ? "Check and finish your previous opening."
+                        : "One seal will reveal " + perPack + (perPack == 1 ? " card" : " cards")
+                        + " and add them to your collection.";
+                confirmAction(titleText, message, () -> submitSummonOpening(slug, name, open));
+            });
             actions.addView(open, new LinearLayout.LayoutParams(dp(112), dp(39)));
             if (!canOpen && "COINS".equalsIgnoreCase(currency) && price > 0) {
                 TextView buy = button("BUY · " + formatNumber(price) + "G", false);
@@ -2193,6 +2185,11 @@ public final class MainActivity extends Activity {
                     + "★ · Skill power " + card.optInt("skill_power"), 11, MUTED, false));
         }
         body.addView(ability, rowParams());
+        if (hasCollectiblePreview(card)) {
+            TextView inspect = button("Inspect Card", true);
+            inspect.setOnClickListener(v -> showLegendaryPreview(card));
+            shell.addView(inspect, new LinearLayout.LayoutParams(-1, dp(42)));
+        }
         addPhase13Close(shell, dialog);
         phase11ShowSheet(dialog, shell, 660);
     }
@@ -5118,6 +5115,13 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.addView(text("CARD ARCHIVE  /  DETAILS", 7, accent, true),
                 new LinearLayout.LayoutParams(0, -2, 1f));
+        if (hasCollectiblePreview(card)) {
+            TextView inspect = button("Inspect Card", true);
+            inspect.setOnClickListener(v -> showLegendaryPreview(card));
+            LinearLayout.LayoutParams inspectSize = new LinearLayout.LayoutParams(dp(116), dp(40));
+            inspectSize.rightMargin = dp(6);
+            top.addView(inspect, inspectSize);
+        }
         TextView close = button("CLOSE", false);
         close.setOnClickListener(v -> dialog.dismiss());
         top.addView(close, new LinearLayout.LayoutParams(dp(78), dp(34)));
@@ -8055,207 +8059,334 @@ addModeSpotlight("GAME EXPERIENCE", "Make the realm feel yours",
         }
     }
 
+    private SharedPreferences summonRequests() {
+        return getSharedPreferences("cu_summon", MODE_PRIVATE);
+    }
+
+    private String summonRequestKey(String slug) {
+        return (me == null ? "" : me.optString("user_id")) + ":" + slug;
+    }
+
+    private void submitSummonOpening(String slug, String name, TextView open) {
+        if (summonOpening || me == null || !"summon".equals(activeTab) || isFinishing() || isDestroyed()) return;
+        SharedPreferences requests = summonRequests();
+        String key = summonRequestKey(slug);
+        String pending = requests.getString(key, null);
+        String requestId = pending == null ? newActionId() : pending;
+        if (pending == null && !requests.edit().putString(key, requestId).commit()) {
+            requests.edit().remove(key).apply();
+            showResultDialog("Summon unavailable", "Could not save the opening on this device. Try again.");
+            return;
+        }
+
+        summonOpening = true;
+        open.setEnabled(false);
+        open.setText("OPENING...");
+        android.app.Dialog opening = showSummonOpeningDialog(name);
+        api.post("/api/packs/" + Uri.encode(slug) + "/open", payload("requestId", requestId),
+                result -> ui.post(() -> {
+            summonOpening = false;
+            boolean retry = result.status == 0 || result.status == 401 || result.status == 408
+                    || result.status == 429 || result.status >= 500;
+            if (!retry && requestId.equals(requests.getString(key, null))) requests.edit().remove(key).apply();
+            if (isFinishing() || isDestroyed()) return;
+            if (opening.isShowing()) opening.dismiss();
+            open.setEnabled(true);
+            open.setText(retry ? "Resume Opening" : "OPEN SEAL");
+            if (!result.ok()) {
+                if (sfxEnabled && gameAudio != null) gameAudio.playError();
+                if (!retry && "summon".equals(activeTab)) renderTab("summon");
+                showResultDialog(retry ? "Opening Pending" : "Summon failed",
+                        retry ? result.error + "\nUse Resume Opening to check this seal." : result.error);
+                return;
+            }
+            if (sfxEnabled && gameAudio != null) gameAudio.playSuccess();
+            if ("summon".equals(activeTab)) renderTab("summon");
+            showPackRevealDialog(name, result.data.optJSONArray("cards"));
+        }));
+    }
+
     private android.app.Dialog showSummonOpeningDialog(String packName) {
         android.app.Dialog dialog = new android.app.Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout shell = new LinearLayout(this);
-        shell.setOrientation(LinearLayout.VERTICAL);
-        shell.setGravity(Gravity.CENTER);
-        shell.setPadding(dp(24), dp(22), dp(24), dp(22));
-        shell.setBackground(gradient(Color.rgb(29, 27, 65), Color.rgb(5, 10, 24),
-                Color.rgb(155, 125, 238), dp(18)));
-        FrameLayout seal = createSummonSeal(GOLD_BRIGHT, "✦", 142);
-        shell.addView(seal, new LinearLayout.LayoutParams(dp(142), dp(142)));
-        TextView title = text("ASTRAL GATE OPENING", 15, TEXT, true);
-        title.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, -2);
-        titleParams.topMargin = dp(17);
-        shell.addView(title, titleParams);
-        TextView detail = text("The seal is breaking. Your cards are crossing the veil…",
-                9, MUTED, false);
-        detail.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(-1, -2);
-        detailParams.topMargin = dp(6);
-        shell.addView(detail, detailParams);
-        TextView pack = text(String.valueOf(packName).toUpperCase(java.util.Locale.ROOT),
-                8, GOLD_BRIGHT, true);
-        pack.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams packParams = new LinearLayout.LayoutParams(-1, -2);
-        packParams.topMargin = dp(12);
-        shell.addView(pack, packParams);
-        dialog.setContentView(shell);
+        LinearLayout shell = phase11Sheet("SUMMON", packName, "Opening your seal…", GOLD_BRIGHT);
+        shell.setGravity(Gravity.CENTER_HORIZONTAL);
+        shell.addView(createSummonSeal(GOLD_BRIGHT, "✦", 86), new LinearLayout.LayoutParams(dp(86), dp(86)));
         dialog.setCancelable(false);
-        dialog.show();
-        Window window = dialog.getWindow();
-        if (window != null) {
-            window.setBackgroundDrawableResource(android.R.color.transparent);
-            window.setLayout(Math.min(dp(420), getResources().getDisplayMetrics().widthPixels - dp(42)),
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-            window.setWindowAnimations(android.R.style.Animation_Dialog);
-        }
-        if (!reduceMotionEnabled) {
-            seal.animate().rotationBy(360f).scaleX(1.07f).scaleY(1.07f)
-                    .setDuration(900L).withEndAction(() ->
-                            seal.animate().scaleX(1f).scaleY(1f).setDuration(220L).start()).start();
-        }
+        showSummonSheet(dialog, shell, 380, ViewGroup.LayoutParams.WRAP_CONTENT);
         return dialog;
     }
 
-    private void showPackRevealDialog(JSONArray cards) {
-        if (cards == null || cards.length() == 0) {
-            showResultDialog("PACK OPENED", "Your collection has been updated.");
+    private void showPackRevealDialog(String packName, JSONArray cards) {
+        ArrayList<JSONObject> pulls = new ArrayList<>();
+        if (cards != null) for (int i = 0; i < cards.length(); i++) {
+            JSONObject card = cards.optJSONObject(i);
+            if (card != null) pulls.add(card);
+        }
+        if (pulls.isEmpty()) {
+            showResultDialog("PACK OPENED", "Your collection has been updated. Check Summon History for this opening.");
             return;
         }
+        new PackReveal(packName, pulls).show();
+    }
+
+    private final class PackReveal {
+        private final String packName;
+        private final List<JSONObject> cards;
+        private final android.app.Dialog dialog = new android.app.Dialog(MainActivity.this);
+        private final CollectibleCardView cardView = new CollectibleCardView(MainActivity.this, false);
+        private final SummonAuraView aura = new SummonAuraView(MainActivity.this);
+        private final TextView counter = text("", 11, GOLD_BRIGHT, true);
+        private final TextView title = displayText("", 24, TEXT);
+        private final TextView details = text("", 11, MUTED, true);
+        private final TextView inspect = button("Inspect Card", false);
+        private final TextView next = button("Reveal Card", true);
+        private final TextView skip = button("Reveal All", false);
+        private int position;
+        private boolean revealed;
+        private boolean showingResults;
+        private ValueAnimator flip;
+
+        PackReveal(String packName, List<JSONObject> cards) {
+            this.packName = packName;
+            this.cards = cards;
+        }
+
+        void show() {
+            dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+            LinearLayout shell = phase11Sheet("SUMMON", "Astral Gate", packName, GOLD_BRIGHT);
+            LinearLayout stage = new LinearLayout(MainActivity.this);
+            shell.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1f));
+            stage.addView(cardChamber(aura, cardView), new LinearLayout.LayoutParams(0, -1, 1.05f));
+
+            ScrollView copyScroll = new ScrollView(MainActivity.this);
+            copyScroll.setFillViewport(true);
+            LinearLayout copy = new LinearLayout(MainActivity.this);
+            copy.setOrientation(LinearLayout.VERTICAL);
+            copy.setGravity(Gravity.CENTER_VERTICAL);
+            copy.setPadding(dp(15), dp(4), 0, dp(4));
+            copy.addView(counter);
+            addGap(copy, 6);
+            title.setMaxLines(3);
+            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            copy.addView(title);
+            details.setPadding(0, dp(6), 0, 0);
+            copy.addView(details);
+            inspect.setOnClickListener(v -> showLegendaryPreview(cards.get(position)));
+            copyScroll.addView(copy);
+            stage.addView(copyScroll, new LinearLayout.LayoutParams(0, -1, 1f));
+
+            addGap(shell, 9);
+            addSummonButtons(shell, skip, inspect, next);
+            next.setOnClickListener(v -> advance());
+            skip.setOnClickListener(v -> results());
+            dialog.setOnCancelListener(d -> results());
+            dialog.setOnDismissListener(d -> stopFlip());
+            prepareCard();
+            showSummonSheet(dialog, shell, 680, dp(456));
+        }
+
+        private void prepareCard() {
+            revealed = false;
+            JSONObject card = cards.get(position);
+            cardView.setAngle(180);
+            cardView.setFront(phase11Art(card, cardRarityColor(revealLabel(card, "rarity", "COMMON"))));
+            aura.setElement(SummonAuraView.Element.SEALED);
+            aura.setEnergy(0);
+            counter.setText("Card " + (position + 1) + " of " + cards.size());
+            title.setText("Sealed card");
+            details.setText("");
+            inspect.setVisibility(View.GONE);
+            skip.setVisibility(View.VISIBLE);
+            next.setText("Reveal Card");
+            next.setEnabled(true);
+        }
+
+        private void advance() {
+            if (flip != null) return;
+            if (revealed) {
+                if (position + 1 == cards.size()) results();
+                else {
+                    position++;
+                    prepareCard();
+                }
+                return;
+            }
+            if (!summonMotionEnabled()) {
+                exposeCard();
+                finishFlip();
+                return;
+            }
+            next.setEnabled(false);
+            ValueAnimator animation = ValueAnimator.ofFloat(0f, 1f);
+            flip = animation;
+            animation.setDuration(hasCollectiblePreview(cards.get(position)) ? 720 : 530);
+            animation.addUpdateListener(value -> {
+                float progress = (Float) value.getAnimatedValue();
+                cardView.setAngle(180 * (1 - progress));
+                if (progress >= .5f && !revealed) exposeCard();
+                aura.setEnergy((float) Math.sin(Math.PI * progress));
+            });
+            animation.addListener(new AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(Animator animator) {
+                    if (flip != animator) return;
+                    flip = null;
+                    finishFlip();
+                }
+            });
+            animation.start();
+        }
+
+        private void exposeCard() {
+            revealed = true;
+            JSONObject card = cards.get(position);
+            String rarity = revealLabel(card, "rarity", "COMMON");
+            String element = revealLabel(card, "element", "AETHER");
+            title.setText(card.optString("name", "Card"));
+            details.setText(rarity + " · " + element);
+            details.setTextColor(cardRarityColor(rarity));
+            aura.setElement(SummonAuraView.Element.from(element));
+        }
+
+        private void finishFlip() {
+            if (!revealed) exposeCard();
+            cardView.setAngle(0);
+            aura.setEnergy(0);
+            inspect.setVisibility(hasCollectiblePreview(cards.get(position)) ? View.VISIBLE : View.GONE);
+            boolean last = position + 1 == cards.size();
+            next.setText(last ? "See Results" : "Next Card");
+            next.setEnabled(true);
+        }
+
+        private void stopFlip() {
+            ValueAnimator running = flip;
+            flip = null;
+            if (running != null) running.cancel();
+        }
+
+        private void results() {
+            if (showingResults) return;
+            showingResults = true;
+            stopFlip();
+            dialog.dismiss();
+            if (!isFinishing() && !isDestroyed()) showSummonResults(packName, cards);
+        }
+    }
+
+    private String revealLabel(JSONObject card, String key, String fallback) {
+        return card.optString(key, fallback).toUpperCase(java.util.Locale.ROOT);
+    }
+
+    private boolean hasCollectiblePreview(JSONObject card) {
+        int rank = cardRarityRank(revealLabel(card, "rarity", "COMMON"));
+        return rank >= cardRarityRank("LEGENDARY");
+    }
+
+    private boolean summonMotionEnabled() {
+        return !reduceMotionEnabled && (android.os.Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled());
+    }
+
+    private FrameLayout cardChamber(SummonAuraView aura, CollectibleCardView card) {
+        FrameLayout chamber = new FrameLayout(this);
+        chamber.setBackground(gradient(BG, PANEL, LINE, dp(12)));
+        chamber.setClipToOutline(true);
+        chamber.addView(aura, new FrameLayout.LayoutParams(-1, -1));
+        chamber.addView(card, new FrameLayout.LayoutParams(-1, -1));
+        return chamber;
+    }
+
+    private void showLegendaryPreview(JSONObject card) {
+        if (isFinishing() || isDestroyed()) return;
+        String rarity = revealLabel(card, "rarity", "LEGENDARY");
+        String element = revealLabel(card, "element", "AETHER");
+        int accent = cardRarityColor(rarity);
         android.app.Dialog dialog = new android.app.Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout shell = new LinearLayout(this);
-        shell.setOrientation(LinearLayout.VERTICAL);
-        shell.setPadding(dp(14), dp(14), dp(14), dp(12));
-        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{Color.rgb(36, 35, 75), Color.rgb(7, 12, 25)});
-        bg.setCornerRadius(dp(17));
-        bg.setStroke(dp(1), Color.rgb(133, 111, 228));
-        shell.setBackground(bg);
+        LinearLayout shell = phase11Sheet("CARD PREVIEW", card.optString("name", "Card"),
+                rarity + " · " + element, accent);
+        CollectibleCardView preview = new CollectibleCardView(this, true);
+        preview.setFront(phase11Art(card, accent));
+        preview.setAngle(0);
+        SummonAuraView aura = new SummonAuraView(this);
+        aura.setElement(SummonAuraView.Element.from(element));
+        shell.addView(cardChamber(aura, preview), new LinearLayout.LayoutParams(-1, 0, 1f));
+        TextView instruction = text("Drag sideways to turn the card.", 10, MUTED, false);
+        instruction.setPadding(0, dp(6), 0, dp(6));
+        shell.addView(instruction);
+        TextView turn = button("Turn Card", true);
+        turn.setOnClickListener(v -> preview.flip());
+        TextView close = button("Close", false);
+        close.setOnClickListener(v -> dialog.dismiss());
+        addSummonButtons(shell, close, turn);
+        showSummonSheet(dialog, shell, 510, dp(490));
+    }
 
-        LinearLayout hero = new LinearLayout(this);
-        hero.setGravity(Gravity.CENTER_VERTICAL);
-        FrameLayout seal = createSummonSeal(GOLD_BRIGHT, "✦", 76);
-        hero.addView(seal, new LinearLayout.LayoutParams(dp(76), dp(76)));
-        LinearLayout copy = new LinearLayout(this);
-        copy.setOrientation(LinearLayout.VERTICAL);
-        copy.setPadding(dp(12), 0, 0, 0);
-        copy.addView(text("ASTRAL GATE · COMPLETE", 7, GOLD_BRIGHT, true));
-        copy.addView(text("Summon revealed", 20, TEXT, true));
-        copy.addView(text(cards.length() + " card" + (cards.length() == 1 ? "" : "s")
-                + " added to your archive", 8, MUTED, false));
-        hero.addView(copy, new LinearLayout.LayoutParams(0, -2, 1f));
-        shell.addView(hero);
-
+    private void showSummonResults(String packName, List<JSONObject> cards) {
+        android.app.Dialog dialog = new android.app.Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout shell = phase11Sheet(packName, "Summon Results",
+                cards.size() + (cards.size() == 1 ? " card" : " cards") + " added to your collection", GOLD_BRIGHT);
         ScrollView scroll = new ScrollView(this);
-        LinearLayout grid = new LinearLayout(this);
-        grid.setOrientation(LinearLayout.VERTICAL);
-        grid.setPadding(0, dp(10), 0, dp(8));
-        scroll.addView(grid);
-        int columns = cards.length() >= 4 ? 4 : cards.length() >= 2 ? 2 : 1;
-        LinearLayout row = null;
-        int visible = 0;
-        ArrayList<View> revealTiles = new ArrayList<>();
-        for (int i = 0; i < cards.length(); i++) {
-            JSONObject card = cards.optJSONObject(i);
-            if (card == null) continue;
-            if (visible % columns == 0) {
-                row = new LinearLayout(this);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                grid.addView(row, new LinearLayout.LayoutParams(-1, -2));
-            }
-            LinearLayout tile = createSummonRevealTile(card, visible + 1);
-            if (!reduceMotionEnabled) {
-                tile.setAlpha(0.12f);
-                tile.setRotationY(82f);
-                tile.setScaleX(0.90f);
-                tile.setScaleY(0.90f);
-                tile.setCameraDistance(dp(1800));
-            }
-            revealTiles.add(tile);
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1f);
-            p.setMargins(dp(4), dp(4), dp(4), dp(7));
-            row.addView(tile, p);
-            visible++;
-        }
-        if (row != null && visible % columns != 0)
-            for (int i = visible % columns; i < columns; i++)
-                row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        LinearLayout rows = new LinearLayout(this);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(rows);
         shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
-        TextView done = button("RETURN TO SUMMON", true);
-        done.setOnClickListener(v -> {
-            dialog.dismiss();
-            refreshAccount(() -> renderTab("summon"));
+        for (JSONObject card : cards) {
+            String rarity = revealLabel(card, "rarity", "COMMON");
+            int accent = cardRarityColor(rarity);
+            LinearLayout row = sectionPanel();
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.addView(phase11Art(card, accent), new LinearLayout.LayoutParams(dp(52), dp(73)));
+            LinearLayout copy = new LinearLayout(this);
+            copy.setOrientation(LinearLayout.VERTICAL);
+            copy.setPadding(dp(10), 0, dp(6), 0);
+            copy.addView(text(card.optString("name", "Card"), 14, TEXT, true));
+            copy.addView(text(rarity + " · " + revealLabel(card, "element", "AETHER"), 10, accent, true));
+            row.addView(copy, new LinearLayout.LayoutParams(0, -2, 1f));
+            if (hasCollectiblePreview(card)) {
+                TextView inspect = button("Inspect Card", false);
+                inspect.setOnClickListener(v -> showLegendaryPreview(card));
+                row.addView(inspect, new LinearLayout.LayoutParams(dp(110), dp(42)));
+            }
+            rows.addView(row, rowParams());
+        }
+        addGap(shell, 8);
+        TextView done = button("Return to Summon", true);
+        done.setOnClickListener(v -> dialog.dismiss());
+        shell.addView(done, new LinearLayout.LayoutParams(-1, dp(43)));
+        dialog.setOnDismissListener(d -> {
+            if (isFinishing() || isDestroyed()) return;
+            int page = activePageRequest;
+            refreshAccount(() -> {
+                if (page == activePageRequest && "summon".equals(activeTab)
+                        && !isFinishing() && !isDestroyed()) renderTab("summon");
+            });
         });
-        shell.addView(done, new LinearLayout.LayoutParams(-1, dp(42)));
+        showSummonSheet(dialog, shell, 620, dp(520));
+    }
+
+    private void addSummonButtons(LinearLayout shell, TextView... actions) {
+        LinearLayout buttons = new LinearLayout(this);
+        for (TextView action : actions) {
+            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(0, dp(42), 1f);
+            if (buttons.getChildCount() > 0) size.leftMargin = dp(7);
+            buttons.addView(action, size);
+        }
+        shell.addView(buttons, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private void showSummonSheet(android.app.Dialog dialog, LinearLayout shell, int widthDp, int height) {
         dialog.setContentView(shell);
         dialog.setCanceledOnTouchOutside(false);
-        dialog.setOnCancelListener(d -> refreshAccount(null));
         dialog.show();
         Window window = dialog.getWindow();
-        if (window != null) {
-            window.setBackgroundDrawableResource(android.R.color.transparent);
-            window.setLayout(Math.min(dp(850), getResources().getDisplayMetrics().widthPixels - dp(42)),
-                    Math.min(getResources().getDisplayMetrics().heightPixels - dp(48), dp(560)));
-            window.setWindowAnimations(android.R.style.Animation_Dialog);
-        }
-        if (!reduceMotionEnabled) {
-            for (int i = 0; i < revealTiles.size(); i++) {
-                View tile = revealTiles.get(i);
-                tile.postDelayed(() -> tile.animate().alpha(1f).rotationY(0f)
-                        .scaleX(1f).scaleY(1f).setDuration(340L)
-                        .setInterpolator(new android.view.animation.DecelerateInterpolator()).start(),
-                        70L + i * 85L);
-            }
-            seal.animate().rotationBy(180f).scaleX(1.13f).scaleY(1.13f)
-                    .setDuration(480L).withEndAction(() ->
-                            seal.animate().scaleX(1f).scaleY(1f).setDuration(220L).start()).start();
-        }
-    }
-
-    private LinearLayout createSummonRevealTile(JSONObject card, int order) {
-        String rarity = card.optString("rarity", "COMMON").toUpperCase(java.util.Locale.ROOT);
-        String element = card.optString("element", "AETHER").toUpperCase(java.util.Locale.ROOT);
-        int accent = cardRarityColor(rarity);
-        LinearLayout tile = new LinearLayout(this);
-        tile.setOrientation(LinearLayout.VERTICAL);
-        tile.setPadding(dp(5), dp(5), dp(5), dp(7));
-        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{Color.rgb(31, 42, 62), Color.rgb(9, 15, 27)});
-        bg.setCornerRadius(dp(10));
-        bg.setStroke(dp(1), accent);
-        tile.setBackground(bg);
-        FrameLayout art = new FrameLayout(this) {
-            @Override protected void onMeasure(int widthSpec,int heightSpec){
-                int width=View.MeasureSpec.getSize(widthSpec);
-                if(width>0&&View.MeasureSpec.getMode(widthSpec)!=View.MeasureSpec.UNSPECIFIED)
-                    super.onMeasure(widthSpec,View.MeasureSpec.makeMeasureSpec(Math.round(width*1.5f),View.MeasureSpec.EXACTLY));
-                else super.onMeasure(widthSpec,heightSpec);
-            }
-        };
-        art.setBackground(gradient(Color.rgb(28,37,57),Color.rgb(7,12,22),accent,dp(8)));
-        art.setClipToOutline(true);
-        TextView placeholder=text(elementSigil(element),30,accent,true);
-        placeholder.setGravity(Gravity.CENTER);
-        art.addView(placeholder,new FrameLayout.LayoutParams(-1,-1));
-        CardArtView image = new CardArtView(this);
-        image.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-        bindCardArtwork(image, card);
-        art.addView(image, new FrameLayout.LayoutParams(-1, -1));
-        TextView badge = text(rarity, 7, Color.WHITE, true);
-        badge.setPadding(dp(6), dp(4), dp(6), dp(4));
-        badge.setBackground(gradient(accent, Color.rgb(Color.red(accent) / 2,
-                Color.green(accent) / 2, Color.blue(accent) / 2), accent, dp(6)));
-        FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.LEFT);
-        bp.setMargins(dp(5), dp(5), 0, 0);
-        art.addView(badge, bp);
-        tile.addView(art, new LinearLayout.LayoutParams(-1, -2));
-        tile.addView(text("NEW DISCOVERY · " + String.format(java.util.Locale.ROOT, "%02d", order),
-                6, GOLD_BRIGHT, true));
-        TextView title = text(card.optString("name", "Unknown Card"), 10, TEXT, true);
-        title.setMaxLines(2);
-        tile.addView(title);
-        tile.addView(text(element, 7, MUTED, false));
-        return tile;
-    }
-
-    private String formatPackReveal(JSONArray cards) {
-        if (cards == null || cards.length() == 0) return "The pack was opened and your collection has been updated.";
-        StringBuilder message = new StringBuilder("Your new cards have been added to the archive.\n\n");
-        for (int i = 0; i < cards.length(); i++) {
-            JSONObject card = cards.optJSONObject(i);
-            if (card == null) continue;
-            message.append(String.format(java.util.Locale.US, "%02d", i + 1))
-                    .append("  ").append(card.optString("name", "Unknown card"))
-                    .append("\n     ").append(card.optString("rarity", "COMMON"))
-                    .append("  ·  ").append(card.optString("element", "UNKNOWN"))
-                    .append("\n");
-        }
-        return message.toString();
+        if (window == null) return;
+        var display = getResources().getDisplayMetrics();
+        window.setBackgroundDrawableResource(android.R.color.transparent);
+        window.setDimAmount(.80f);
+        window.setLayout(Math.min(dp(widthDp), display.widthPixels - dp(20)),
+                height < 0 ? height : Math.min(height, display.heightPixels - dp(20)));
     }
 
     private boolean hasReward(JSONObject reward) {
